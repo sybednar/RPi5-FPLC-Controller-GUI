@@ -1,1 +1,3 @@
-STEP export of the enclosure and subassemblies, for anyone without Fusion 360. Not yet exported — see the project's top-level README for status.
+# Enclosure — STEP export
+
+`RPI5_LCC_final.step` is a neutral-format export of the full controller enclosure assembly (all subassemblies) from the live Fusion 360 design, suitable for viewing or re-import in any CAD package.
