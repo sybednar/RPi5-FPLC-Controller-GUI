@@ -1,0 +1,15 @@
+[Unit]
+Description=FPLC Client Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/home/sybednar/FPLC_client/FPLC_interface
+ExecStart=/home/sybednar/FPLC_client/bin/python /home/sybednar/FPLC_client/FPLC_interface/FPLC_client.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

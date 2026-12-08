@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Exec=/home/sybednar/FPLC_controller_venv/bin/python /home/sybednar/FPLC_controller_venv/FPLC_server/FPLC_interface/main.py
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+Name=FPLC Server GUI
+Comment=Start FPLC Server GUI on boot

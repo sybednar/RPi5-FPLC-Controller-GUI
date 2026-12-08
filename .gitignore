@@ -179,3 +179,8 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# macOS / KiCad working-folder noise (kept out of the public hardware snapshot)
+.DS_Store
+fp-info-cache
+*.kicad_sch-bak
+*-backups/
