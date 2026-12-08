@@ -5,5 +5,5 @@ Hidden=false
 NoDisplay=false
 X-GNOME-Autostart-enabled=true
 Name=FPLC Server GUI
-Icon=/home/sybednar/FPLC_GUI/FPLC_GUI_customization/chromatography icon_2.jpg
+Icon=/home/sybednar/FPLC_GUI/FPLC_GUI_customization/chromatography_icon_2.jpg
 Comment=Start FPLC Server GUI on boot
