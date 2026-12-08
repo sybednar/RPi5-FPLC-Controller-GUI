@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
-Exec=/home/sybednar/FPLC_controller_venv/bin/python /home/sybednar/FPLC_controller_venv/FPLC_server/FPLC_interface/main.py
+Exec=/home/sybednar/FPLC_GUI/bin/python /home/sybednar/FPLC_GUI/FPLC_interface/main.py
 Hidden=false
 NoDisplay=false
 X-GNOME-Autostart-enabled=true
 Name=FPLC Server GUI
+Icon=/home/sybednar/FPLC_GUI/FPLC_GUI_customization/chromatography icon_2.jpg
 Comment=Start FPLC Server GUI on boot

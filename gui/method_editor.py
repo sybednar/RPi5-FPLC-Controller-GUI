@@ -11,7 +11,7 @@ from PySide6.QtGui import QPalette, QColor, QBrush
 from pathlib import Path
 
 
-DEFAULT_METHOD_DIR = Path("/home/sybednar/FPLC_controller_venv/FPLC_Method_Scripts")
+DEFAULT_METHOD_DIR = Path("/home/sybednar/FPLC_Method_Scripts")
 DEFAULT_METHOD_DIR.mkdir(parents=True, exist_ok=True)
 
 
