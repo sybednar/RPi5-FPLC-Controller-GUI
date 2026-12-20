@@ -1,6 +1,6 @@
 {
   "board": {
-    "active_layer": 0,
+    "active_layer": 7,
     "active_layer_preset": "",
     "auto_track_width": true,
     "hidden_netclasses": [],
@@ -60,7 +60,7 @@
     "ssh_key": ""
   },
   "meta": {
-    "filename": "FPLC_Controller_RPI_HAT.kicad_prl",
+    "filename": "FPLC_Controller_Interface.kicad_prl",
     "version": 5
   },
   "net_inspector_panel": {

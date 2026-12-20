@@ -6,7 +6,7 @@ An open-source retrofit controller and GUI for Pharmacia FPLC systems, built aro
 
 - **Controller Pi** (`controller/`) — runs `FPLC_client.py`, which drives the P500 pump controllers, the MV-7 system valve, UV detector data acquisition, and fraction collection via GPIO/I2C. Acts as the TCP *client*, dialing out to the GUI Pi on startup.
 - **GUI Pi** (`gui/`) — runs `main.py`/`gui.py` and the supporting modules (method editor, live plotting, data logging, peak analysis). Acts as the TCP *server*, accepting the controller's connection and exchanging JSON-based method/status messages with it.
-- **hardware/** — circuit schematics and PCB layouts (KiCad) for the controller's Raspberry Pi HAT and relay board, fabrication (Gerber) files, and CAD/enclosure design files (Fusion 360 + STEP) for the physical build.
+- **hardware/** — circuit schematics and PCB layouts (KiCad) for the controller's interface board (FPLC_Controller_Interface; connects to the Raspberry Pi 5 through a 40-pin ribbon cable) and relay board, fabrication (Gerber) files, and CAD/enclosure design files (Fusion 360 + STEP) for the physical build.
 
 ## Status
 

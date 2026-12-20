@@ -184,3 +184,11 @@ cython_debug/
 fp-info-cache
 *.kicad_sch-bak
 *-backups/
+
+# KiCad temporary / local files
+*.lck
+*-backups/
+fp-info-cache
+_autosave-*
+*.kicad_sch-bak
+*.kicad_pcb-bak

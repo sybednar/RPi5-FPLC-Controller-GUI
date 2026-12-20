@@ -1,0 +1,1 @@
+Gerber/drill fabrication files for the FPLC_Controller_Interface board (main Pi 5 interface board, perfboard prototype) go here (zipped per revision). Not yet generated — see the project's top-level README for status.
