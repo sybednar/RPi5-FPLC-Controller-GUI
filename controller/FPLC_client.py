@@ -2,7 +2,43 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 '''
-FPLC_client_0.5.0 (FPLC_controller) -
+FPLC_client_0.6.4 (FPLC_controller) -
+ver 0.6.4 - 'systemctl stop/restart' and Pi shutdown/reboot now run the same safe-idle
+  cleanup as closing the GUI. systemd stops the client with SIGTERM, which Python by
+  default obeys by exiting at once, skipping the 'finally:' cleanup (the MCP23017 keeps
+  whatever wash/run/speed levels it last had). SIGTERM is now turned into a normal exit
+  so the cleanup runs. (Imported as os_signal because the main loop uses a variable
+  named 'signal'.)
+ver 0.6.3 - Blue boot_indicator LED (GPIO20) now means "client running, waiting for the GUI"
+  on every start, not only the first one after boot. Before, after the GUI was closed the
+  cleanup turned the blue LED off and nothing turned it back on, so the restarted client
+  sat with all LEDs dark until the GUI reconnected. The client now hands the LED back to
+  the kernel 'default-on' trigger at startup and at shutdown. Comment for GPIO21
+  corrected (it is the RED lost-connection LED, not blue). No hardware change.
+ver 0.6.2 - GPIO7 buffer output-enable REMOVED. U2/U3 OE (pin 19) is back on GND
+  (buffers always enabled). Reason: with the buffers disabled their outputs float,
+  and the P-500 RUN/STANDBY input (pin 11) reads a floating line as 1 = RUN, so both
+  pumps ran at boot. Safe boot levels now come from R15-R20 on the MCP23017 lines
+  (wash HIGH, run LOW = standby, speed HIGH = internal) and the Pi's default pulls.
+  SPI no longer has to be disabled. Startup now reports hardware/setup errors
+  separately instead of as 'trying to connect to server'.
+ver 0.6.1 - Frac_Mark now counts the HIGH->LOW edge of GPIO23 (Frac-200 pin 6
+  "event mark", open collector, 0.2 s LOW pulse per tube change) instead of
+  toggling on the previous mark, so one pulse can never give two marks if the
+  sample period is ever shortened below ~100 ms.
+ver 0.6.0 - fail-safe output handling for the U2/U3 74ACT245 buffers (GPIO7 OE part superseded by 0.6.2):
+  * U2/U3 OE (pin 19) now driven by GPIO7 (header pin 26) with a 10k pull-up to 3.3V.
+    OE HIGH = buffer outputs off, so every pump/Frac-200 input rests at its own 5V
+    pull-up (inactive) and the MV7 relays rest in "motor stop".
+    Outputs are enabled only after all GPIO and MCP23017 lines hold their idle states,
+    and disabled again first thing on shutdown.
+  * MCP23017 output latches are preloaded with the idle pattern BEFORE IODIR makes the
+    pins outputs (removes a brief wash-active LOW on GPA0/GPB0 at startup).
+  * Shutdown drives every line to its INACTIVE level instead of all-LOW
+    (all-LOW asserted Frac-200 run/pause/feed and pump wash).
+  * Removed a call to a non-existent ErrorDetection.handle_heartbeat().
+  Requires the matching hardware change (see Hardware notes). SPI must stay disabled
+  (GPIO7 is SPI0 CE1): no 'dtparam=spi=on' in /boot/firmware/config.txt.
 create eth0 local network (local server_ip = '192.168.10.1' , local client_ip = '192.168.10.2')
 current server_ip and _port settings in main_script line 940 and 941: server_ip = '192.168.10.1', server_port = 5000
 create separate eth1 for UWNet server_ip= '128.104.116.140', client_ip='128.104.116.138'
@@ -35,6 +71,7 @@ WantedBy=multi-user.target
 '''
 
 import os
+import signal as os_signal  # ver 0.6.4 - 'signal' is already a variable name in the main loop
 import socket
 import threading
 import time
@@ -107,6 +144,15 @@ class MCP23017:
         self.GPPUA = 0x0C# Pull-up resistor config for port A
         self.GPPUB = 0x0D# Pull-up resistor config for port B
 
+        # ver 0.6.0 - idle (inactive) output pattern for both ports:
+        #   bit0 wash = HIGH (inactive), bit1 run = LOW (standby),
+        #   bit2 speed = HIGH (internal), GPA6 diverter = LOW (off), others LOW
+        self.SAFE_IDLE_A = 0b00000101
+        self.SAFE_IDLE_B = 0b00000101
+        # Preload the latches BEFORE IODIR turns the pins into outputs, so no pin
+        # ever drives its active level, even for one I2C transaction.
+        self.bus.write_byte_data(self.address, self.OLATA, self.SAFE_IDLE_A)
+        self.bus.write_byte_data(self.address, self.OLATB, self.SAFE_IDLE_B)
         
         # For pump A Set GPA0, GPA1, GPA2 as outputs, GPA7 as inputs
         self.bus.write_byte_data(self.address, self.IODIRA, 0b10000000)
@@ -153,7 +199,15 @@ class MCP23017:
             raise ValueError("Invalid port. Use 'A' or 'B'.")
         return (gpio_state >> pin) & 0x01
     
+    def set_safe_idle(self):
+        # ver 0.6.0 - every MCP23017 output to its INACTIVE level
+        self.bus.write_byte_data(self.address, self.OLATA, self.SAFE_IDLE_A)
+        self.bus.write_byte_data(self.address, self.OLATB, self.SAFE_IDLE_B)
+        print("MCP23017: outputs set to safe idle")
+
     def clear_all_outputs(self):
+        # NOTE ver 0.6.0 - no longer used on shutdown: all-LOW drives GPA0/GPB0
+        # (pump wash, active LOW) to their ACTIVE level. Use set_safe_idle().
         # Set all output pins on both ports to LOW
         self.bus.write_byte_data(self.address, self.OLATA, 0x00)
         self.bus.write_byte_data(self.address, self.OLATB, 0x00)
@@ -793,7 +847,7 @@ class DataAcquisition(BaseThread):
     def perform_task(self):
         if self.run_start_time is None:
             self.run_start_time = time.time()
-        previous_Frac_Mark_value = 0.0
+        previous_gpio23 = "HIGH"  # ver 0.6.1 - edge detection on the pin, not on the mark
         while not self.stop_event.is_set():
             self.pause_event.wait()
             try:
@@ -813,15 +867,12 @@ class DataAcquisition(BaseThread):
                 eluate_volume = elapsed_time * (self.flowrate / 60)  # fallback before a run is active
 
             # Determine Frac_Mark only if fraction collector is running: block modified ver 0.4.6.5
-            if self.frac_collector_running:
-                if gpio23_status == 'LOW' and previous_Frac_Mark_value == 0.0:
-                    Frac_Mark = 1.0
-                    previous_Frac_Mark_value = Frac_Mark
-                else:
-                    Frac_Mark = 0.0
-                    previous_Frac_Mark_value = Frac_Mark
+            # ver 0.6.1 - one mark per HIGH->LOW transition of the event-mark line
+            if self.frac_collector_running and gpio23_status == 'LOW' and previous_gpio23 == 'HIGH':
+                Frac_Mark = 1.0
             else:
                 Frac_Mark = 0.0
+            previous_gpio23 = gpio23_status
 
             #data = f"{value1},{value2},{elapsed_time},{eluate_volume},{Frac_Mark}" replace this line with following code block
             # Determine pumpB_percent based on active controller
@@ -1107,15 +1158,32 @@ if __name__ == '__main__':
     server_ip = '192.168.10.1'
     server_port = 5000
 
+    # ver 0.6.4 - turn SIGTERM (systemctl stop/restart, Pi shutdown) into a normal exit
+    # so the 'finally:' block below sets every output to safe idle.
+    def _sigterm_handler(signum, frame):
+        print("SIGTERM received (systemctl stop/restart or shutdown). Cleaning up...")
+        raise SystemExit(0)
+    os_signal.signal(os_signal.SIGTERM, _sigterm_handler)
+
+    # ver 0.6.3 - blue LED ON while waiting for the GUI (also after a systemd restart,
+    # when the previous run's cleanup had switched it off)
+    os.system("echo default-on > /sys/class/leds/boot_indicator/trigger")
+
     # Connect to server
+    setup_stage = False  # ver 0.6.2
     while True:
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.connect((server_ip, server_port))
-            print("Connected to server")                     
+            try:
+                sock.connect((server_ip, server_port))
+            except OSError:
+                sock.close()
+                raise
+            print("Connected to server")
+            setup_stage = True  # ver 0.6.2 - errors from here on are hardware/setup errors, not network
 
             gpio_configs = {
-                21: {'direction': Direction.OUTPUT, 'initial_state': 'LOW'},  # Blue Indicator LED; script running
+                21: {'direction': Direction.OUTPUT, 'initial_state': 'LOW'},  # Red Indicator LED; lost network connection (ver 0.6.3 comment fixed - blue is GPIO20)
                 19: {'direction': Direction.OUTPUT, 'initial_state': 'LOW'},  # Green Indicator LED; Network connected 
                 5: {'direction': Direction.OUTPUT, 'initial_state': 'HIGH'},
                 6: {'direction': Direction.OUTPUT, 'initial_state': 'HIGH'},
@@ -1177,7 +1245,17 @@ if __name__ == '__main__':
             monitor_thread_health(error_detection, "ErrorDetection")
 
             break
-        except socket.error:
+        except OSError as e:
+            if setup_stage:
+                # ver 0.6.2 - a GPIO/I2C/setup failure after connecting (e.g. a GPIO line
+                # already in use, MCP23017 not answering) used to be reported as
+                # 'trying to connect'. Report it plainly and stop; systemd restarts us.
+                print(f"HARDWARE/SETUP ERROR after connecting: {e!r}")
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                raise SystemExit(1)
             print("Client trying to connect to server...")
             time.sleep(2)
 
@@ -1398,7 +1476,7 @@ if __name__ == '__main__':
 
 
             elif signal == "HEARTBEAT":
-                error_detection.handle_heartbeat()
+                pass  # ver 0.6.0 - ErrorDetection has no handle_heartbeat(); the call would raise AttributeError and end this loop
                 
             elif signal.startswith("METHOD_STOP_JSON:"):
                 try:
@@ -1464,12 +1542,30 @@ if __name__ == '__main__':
         fraction_collector.stop_fraction_collector()
         valve_controller.cleanup()
         error_detection.stop()
-        gpio_monitor.clear_gpio()
-        gpio_monitor.set_value(17, GPIOControl.LOW) # Ensure valve motor stays OFF
-        gpio_monitor.set_value(13, GPIOControl.LOW)
-        gpio_monitor.set_value(12, GPIOControl.LOW)
-        mcp.clear_all_outputs()
-        os.system("echo 0 > /sys/class/leds/boot_indicator/brightness")  # ver 0.5.9 - GPIO20 was
+        # ver 0.6.0 - drive every output to its INACTIVE level (was clear_gpio() +
+        # mcp.clear_all_outputs(), which set active-LOW lines - Frac-200 run/pause/feed,
+        # pump wash - to their ACTIVE level).
+        for pin, level in ((6, GPIOControl.HIGH),    # Frac-200 run/stop: HIGH = stop
+                           (22, GPIOControl.HIGH),   # Frac-200 pause: HIGH = not paused
+                           (18, GPIOControl.HIGH),   # Frac-200 feed: HIGH = idle
+                           (5, GPIOControl.HIGH),    # operable_in: HIGH = idle (startup state)
+                           (17, GPIOControl.LOW),    # MV7 motor stop
+                           (27, GPIOControl.LOW),    # MV7 direction default
+                           (13, GPIOControl.LOW),    # PumpA speed pulses off
+                           (12, GPIOControl.LOW),    # PumpB speed pulses off
+                           (21, GPIOControl.LOW)):   # red LED off (clear_gpio() used to do this)
+            try:
+                gpio_monitor.set_value(pin, level)
+            except Exception as e:
+                print(f"Could not set GPIO{pin} idle: {e}")
+        try:
+            mcp.set_safe_idle()
+        except Exception as e:
+            print(f"Could not set MCP23017 idle: {e}")
+        os.system("echo default-on > /sys/class/leds/boot_indicator/trigger")  # ver 0.6.3 - blue back ON:
+        # systemd restarts the client 2 s later and it waits for the GUI again (was brightness 0,
+        # which left every indicator dark until the GUI reconnected).
+        # ver 0.5.9 note (history) - GPIO20 was
         # never one of gpio_monitor's requested lines (not in gpio_configs - it's driven through
         # the kernel LED class, which is why startup used "echo none > .../trigger" to hand control
         # of it to the script rather than requesting it as a gpiod line). The old
