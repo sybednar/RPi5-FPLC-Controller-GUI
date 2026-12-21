@@ -1,0 +1,13 @@
+Field,Value
+Sample,Calb
+Buffer_A,"20mM HEPES Ph7.5, 100mMNaCl"
+Buffer_B,
+Other_Notes,"Thryoglobulin 3mg/ml
+apoferritin 1 mg/ml
+beta-amylase 3mg/ml
+yADH 3mg/ml
+Conalbumin 3mg/ml
+RNAseA 3mg/ml"
+
+Run_Method,"Run Method:
+Step 1: Step Number: Step 1, System Valve: INJECT, Flowrate (ml/min): 0.5, Run Volume (ml): 40.0, Pump Mode: Isocratic, PumpB Gradient: {'Min': 0.0, 'Max': 0.0}, Frac Collect: ON, Monitor: UV_ON, Diverter: OFF, End Action: Stop, Column Type: Superose-6, UV Monitor Type: Pharmacia UV MII, AUFS: 0.2, Fraction Volume (ml): 0.5"

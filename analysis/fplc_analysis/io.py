@@ -1,0 +1,121 @@
+"""Read FPLC_GUI run files.
+
+An FPLC_GUI run is a CSV with one row per ADC sample. The first data row also
+carries the run's metadata (column type, AUFS, UV monitor, flow rate ...).
+A row of blanks (NaN) marks a step boundary in multi-step runs; those rows are
+kept as gaps here, never filled with invented values.
+
+Absorbance: FPLC_GUI clamps the logged "Chan1_AU280 (AU)" column at 0.001 AU,
+so everything below zero is lost. When the raw voltage and the full-scale
+settings are present, Run.au is rebuilt from the voltage instead:
+    AU = volt * AUFS / full_scale_volts
+which is the same formula FPLC_GUI uses, without the clamp.
+"""
+from __future__ import annotations
+
+import csv
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+COL_TIME = "Elapsed_Time (sec)"
+COL_VOLUME = "Eluate_Volume (ml)"
+COL_FRAC = "Frac_Mark"
+COL_VOLT = "Chan1 (volt)"
+COL_AU = "Chan1_AU280 (AU)"
+COL_PUMPB = "PumpB_percent"
+
+METADATA_COLUMNS = [
+    "RUN_VOLUME (ml)", "Year/Date/Time", "Column_type", "AUFS_setting",
+    "UV_monitor", "UV_monitor_FS_value (Volts)", "Flowrate (ml/min)",
+]
+
+
+@dataclass
+class Run:
+    """One chromatography run, ready for analysis."""
+    path: str
+    volume: np.ndarray            # ml, NaN at step-boundary gaps
+    au: np.ndarray                # A280 in AU (unclamped when possible), NaN at gaps
+    au_source: str                # "voltage" or "logged column (clamped at 0.001)"
+    frac_mark_index: np.ndarray   # row indices where a new fraction starts
+    pumpB_percent: np.ndarray | None
+    metadata: dict
+    notes: dict = field(default_factory=dict)
+    data: pd.DataFrame | None = None   # the full table as read
+
+    @property
+    def name(self) -> str:
+        return os.path.splitext(os.path.basename(self.path))[0]
+
+    @property
+    def points_per_ml(self) -> float:
+        # average sampling density (rows per ml) over the finite parts of the run
+        v = self.volume[np.isfinite(self.volume)]
+        span = float(v.max() - v.min()) if len(v) > 1 else 0.0
+        if span <= 0:
+            raise ValueError(f"{self.path}: eluate volume does not increase")
+        return (len(v) - 1) / span
+
+    def fraction_at(self, index: int) -> int | None:
+        """Fraction number (1, 2, ...) collecting the row `index`, or None."""
+        if len(self.frac_mark_index) == 0:
+            return None
+        n = int(np.searchsorted(self.frac_mark_index, index, side="right"))
+        return n if n > 0 else None
+
+
+def _metadata(df: pd.DataFrame) -> dict:
+    meta = {}
+    for col in METADATA_COLUMNS:
+        if col in df.columns:
+            vals = df[col].dropna()
+            if len(vals):
+                v = vals.iloc[0]
+                meta[col] = v.item() if hasattr(v, "item") else v
+    return meta
+
+
+def read_run_notes(csv_path: str) -> dict:
+    """Read <run>_run_notes.csv next to the run file, if it exists."""
+    base = os.path.splitext(csv_path)[0]
+    notes_path = base + "_run_notes.csv"
+    notes = {}
+    if os.path.exists(notes_path):
+        with open(notes_path, newline="", encoding="utf-8") as f:
+            reader = csv.reader(f)
+            next(reader, None)
+            for row in reader:
+                if len(row) >= 2 and row[0]:
+                    notes[row[0]] = row[1]
+    return notes
+
+
+def load_run(csv_path: str, use_voltage: bool = True) -> Run:
+    """Load an FPLC_GUI run CSV (and its run notes, if present)."""
+    df = pd.read_csv(csv_path)
+    if COL_VOLUME not in df.columns:
+        raise ValueError(f"{csv_path}: no '{COL_VOLUME}' column; not an FPLC_GUI run file")
+    meta = _metadata(df)
+    volume = df[COL_VOLUME].to_numpy(dtype=float)
+
+    au, source = None, ""
+    aufs = meta.get("AUFS_setting")
+    fs_v = meta.get("UV_monitor_FS_value (Volts)")
+    if use_voltage and COL_VOLT in df.columns and aufs and fs_v:
+        au = df[COL_VOLT].to_numpy(dtype=float) * float(aufs) / float(fs_v)
+        source = "voltage"
+    elif COL_AU in df.columns:
+        au = df[COL_AU].to_numpy(dtype=float)
+        source = "logged column (clamped at 0.001)"
+    else:
+        raise ValueError(f"{csv_path}: no absorbance or voltage column")
+
+    frac = np.flatnonzero(df[COL_FRAC].to_numpy() == 1.0) if COL_FRAC in df.columns else np.array([], int)
+    pumpB = df[COL_PUMPB].to_numpy(dtype=float) if COL_PUMPB in df.columns else None
+
+    return Run(path=csv_path, volume=volume, au=au, au_source=source,
+               frac_mark_index=frac, pumpB_percent=pumpB, metadata=meta,
+               notes=read_run_notes(csv_path), data=df)

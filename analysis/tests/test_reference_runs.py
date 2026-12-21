@@ -1,0 +1,94 @@
+"""Checks against the Dec 2026 Superose 6 Increase 10/300 GL reference runs.
+
+Run from the analysis/ folder:   python -m pytest tests
+"""
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from fplc_analysis import (ColumnCalibration, Settings, analyse, load_run,  # noqa: E402
+                           match_standards, void_volume)
+
+DATA = os.path.join(HERE, "data")
+STANDARDS = os.path.join(DATA, "2026_Dec_19_132321_Calb.csv")
+BLUE_DEXTRAN = os.path.join(DATA, "2026_Dec_20_122409_BluDex.csv")
+NAMES = ["Thyroglobulin", "Apoferritin", "beta-Amylase", "yADH", "Conalbumin", "RNase A"]
+MW_KDA = [669, 443, 200, 150, 75, 13.7]
+
+
+def test_metadata_and_signal():
+    run = load_run(STANDARDS)
+    assert run.metadata["Column_type"] == "Superose-6"
+    assert run.au_source == "voltage"
+    assert abs(run.points_per_ml - 1016.8) < 1
+    # rebuilt AU agrees with the logged column wherever that is not clamped
+    logged = run.data["Chan1_AU280 (AU)"].to_numpy()
+    ok = logged > 0.002
+    assert np.allclose(run.au[ok], logged[ok], atol=1e-4)
+    # and keeps the values below zero that the logged column loses
+    assert (run.au < 0).sum() > 20000
+
+
+def test_old_gui_algorithm_reproduced():
+    """GUI defaults (SG 51 points, 5 % height, 100 points apart, no prominence
+    limit) on the logged column give the 17 peaks seen in step 1."""
+    run = load_run(STANDARDS, use_voltage=False)
+    ppm = run.points_per_ml
+    s = Settings(smooth_ml=51 / ppm, min_prominence=0.0, min_distance_ml=100 / ppm,
+                 min_height=0.05 * 0.2859)
+    res = analyse(run, s)
+    assert len(res.peaks) == 17
+    assert res.peaks["Ve_ml"].iloc[0] == pytest.approx(12.963, abs=0.002)
+    assert res.peaks["Ve_ml"].iloc[-1] == pytest.approx(19.449, abs=0.002)
+
+
+def test_prominence_finds_the_six_standards():
+    res = analyse(load_run(STANDARDS))
+    protein = res.peaks[res.peaks["Ve_ml"] < 24.0]
+    assert len(protein) == 6
+    expected = [12.963, 14.53, 15.541, 16.161, 17.143, 19.45]
+    assert protein["Ve_ml"].to_numpy() == pytest.approx(expected, abs=0.04)
+    # fraction 26 collects 12.5-13.0 ml (0.5 ml fractions)
+    assert protein["fraction"].iloc[0] == 26
+
+
+def test_void_volume_from_blue_dextran():
+    res = analyse(load_run(BLUE_DEXTRAN))
+    assert void_volume(res.peaks) == pytest.approx(8.597, abs=0.005)
+
+
+def test_calibration_fit(tmp_path):
+    V0 = void_volume(analyse(load_run(BLUE_DEXTRAN)).peaks)
+    std = analyse(load_run(STANDARDS)).peaks
+    cal = ColumnCalibration("Superose 6 Increase 10/300 GL", V0_ml=V0, Vt_ml=24.0,
+                            standards=match_standards(std, NAMES, MW_KDA, Vt_ml=24.0)).fit()
+    assert cal.slope == pytest.approx(-4.14, abs=0.05)
+    assert cal.r_squared == pytest.approx(0.975, abs=0.005)
+    assert np.isnan(cal.mw_kDa(5.0))           # before V0: no estimate
+    path = tmp_path / "cal.json"
+    cal.save(path)
+    again = ColumnCalibration.load(path)
+    assert again.mw_kDa(15.0) == pytest.approx(cal.mw_kDa(15.0))
+
+
+def test_step_gap_does_not_break_detection():
+    """A NaN row (as FPLC_GUI writes at a step change) inside a run."""
+    run = load_run(STANDARDS)
+    gap = int(np.searchsorted(run.volume, 11.0))
+    run.au = run.au.copy(); run.volume = run.volume.copy()
+    run.au[gap] = np.nan; run.volume[gap] = np.nan
+    res = analyse(run)
+    assert np.isnan(res.smoothed[gap])
+    assert len(res.peaks[res.peaks["Ve_ml"] < 24.0]) == 6
+
+
+def test_wrong_peak_count_is_refused():
+    std = analyse(load_run(STANDARDS)).peaks
+    with pytest.raises(ValueError):
+        match_standards(std, NAMES[:5], MW_KDA[:5], Vt_ml=24.0)

@@ -1,0 +1,42 @@
+{
+  "column": "Superose 6 Increase 10/300 GL",
+  "V0_ml": 8.596884967883428,
+  "Vt_ml": 24.0,
+  "standards": [
+    {
+      "name": "Thyroglobulin",
+      "mw_kDa": 669.0,
+      "Ve_ml": 12.962982098261516
+    },
+    {
+      "name": "Apoferritin",
+      "mw_kDa": 443.0,
+      "Ve_ml": 14.528000885248185
+    },
+    {
+      "name": "beta-Amylase",
+      "mw_kDa": 200.0,
+      "Ve_ml": 15.540671056509018
+    },
+    {
+      "name": "yADH",
+      "mw_kDa": 150.0,
+      "Ve_ml": 16.16139320532481
+    },
+    {
+      "name": "Conalbumin",
+      "mw_kDa": 75.0,
+      "Ve_ml": 17.14305725097656
+    },
+    {
+      "name": "RNase A",
+      "mw_kDa": 13.7,
+      "Ve_ml": 19.452683834234872
+    }
+  ],
+  "intercept": 7.13433603504108,
+  "slope": -4.1272261404614214,
+  "r_squared": 0.9759960763908149,
+  "notes": "V0: Blue Dextran 2000 kDa, run 2026_Dec_20_122409. Standards: run 2026_Dec_19_132321. Vt: 24 ml bed volume (Cytiva). 0.5 ml/min, 20 mM HEPES pH 7.5, 100 mM NaCl. All six standards kept; thyroglobulin and apoferritin stocks to be renewed.",
+  "created": "2026-12-21"
+}
