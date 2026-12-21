@@ -1,4 +1,6 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.6.0 - Peak_ID button greyed out (PEAK_ID_ENABLED below) while peak analysis
+#moves to the separate analysis program
 #adding plotting of pumpB percent
 #added set fraction volume 
 import sys
@@ -35,6 +37,8 @@ from method_editor import MethodEditor
 from data_analysis import replot_from_csv, smooth_and_detect_peaks, extract_metadata_from_csv, extract_sample_tag_from_filename
 
 import data_analysis
+
+PEAK_ID_ENABLED = False  # ver 0.6.0 - see _set_peak_id_available()
 print("Using data_analysis from:", data_analysis.__file__)
                
 def make_sample_tag(sample_text, max_len=10):
@@ -755,6 +759,11 @@ class FPLCSystemApp(QMainWindow):
         self.Peak_Processing_button = QPushButton("Peak_ID", container)
         self.Peak_Processing_button.setGeometry(874, 180, 100, 30)
         self.Peak_Processing_button.clicked.connect(self.Peak_Smoothing_PeakID)
+        # ver 0.6.0 - Peak_ID is retired while peak analysis moves to the separate
+        # analysis program (analysis/ in the repo). The button stays visible but
+        # greyed out; set_all_buttons_enabled() keeps it that way. To turn it
+        # back on, set PEAK_ID_ENABLED = True at the top of this file.
+        self._set_peak_id_available()
 
         self.run_notes_button = QPushButton("Run Notes", container)
         self.run_notes_button.setGeometry(874, 260, 100, 30)
@@ -843,6 +852,21 @@ class FPLCSystemApp(QMainWindow):
         self.user_notes["Other_Notes"] += " " + method_text
         self.logger.write_run_notes(self.user_notes, self.run_id)  # ver 0.4.7.1 - same identifier as the CSV/PNG, not an independently-generated timestamp
         
+    def _set_peak_id_available(self):
+        """ver 0.6.0 - grey out Peak_ID unless PEAK_ID_ENABLED is True."""
+        button = self.Peak_Processing_button
+        button.setEnabled(PEAK_ID_ENABLED)
+        if PEAK_ID_ENABLED:
+            button.setGraphicsEffect(None)
+            button.setStyleSheet("")
+            button.setToolTip("")
+        else:
+            effect = QGraphicsOpacityEffect()
+            effect.setOpacity(0.4)
+            button.setGraphicsEffect(effect)
+            button.setStyleSheet("color: gray; background-color: #444;")
+            button.setToolTip("Peak analysis is moving to the separate analysis program")
+
     def set_all_buttons_enabled(self, enabled: bool):
         """
         Enable or disable all QPushButton widgets in the GUI,
@@ -855,6 +879,8 @@ class FPLCSystemApp(QMainWindow):
                 button.setEnabled(True)
                 button.setGraphicsEffect(None)
                 button.setStyleSheet("")# Reset style
+            elif button is getattr(self, "Peak_Processing_button", None):  # ver 0.6.0
+                self._set_peak_id_available()
             elif button.text() == "Run_Method":
                 button.setEnabled(not self.is_running)
                 if self.is_running:
