@@ -1,0 +1,122 @@
+"""The chromatogram: every visible run overlaid, the active run's peaks,
+fraction marks and PumpB %, and V0/Vt when a calibration is in use."""
+from __future__ import annotations
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+
+from . import theme
+from .model import Workspace
+
+
+class ChromatogramPlot(pg.PlotWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent, background="k")
+        self.plotItem.showGrid(x=False, y=False)
+        for side in ("left", "bottom", "right"):
+            self.plotItem.getAxis(side).enableAutoSIPrefix(False)
+        self.legend = self.plotItem.addLegend(offset=(-10, 10), labelTextSize="9pt")
+        self.plotItem.setClipToView(True)
+        self.plotItem.setDownsampling(auto=True, mode="peak")
+        # PumpB % on its own right-hand axis
+        self.pumpB_view = pg.ViewBox()
+        self.plotItem.scene().addItem(self.pumpB_view)
+        self.plotItem.getAxis("right").linkToView(self.pumpB_view)
+        self.pumpB_view.setXLink(self.plotItem)
+        self.pumpB_view.setYRange(0, 100)
+        self.plotItem.vb.sigResized.connect(self._sync_pumpB)
+        self._pumpB_curve = None
+
+    def _sync_pumpB(self):
+        self.pumpB_view.setGeometry(self.plotItem.vb.sceneBoundingRect())
+        self.pumpB_view.linkedViewChanged(self.plotItem.vb, self.pumpB_view.XAxis)
+
+    def draw(self, ws: Workspace, axis: str = "volume", show_mw: bool = False,
+             selected_peak: int | None = None, keep_view: bool = False) -> None:
+        view = self.plotItem.vb.viewRange() if keep_view else None
+        self.plotItem.clear()
+        self.legend.clear()
+        if self._pumpB_curve is not None:
+            self.pumpB_view.removeItem(self._pumpB_curve)
+            self._pumpB_curve = None
+        kav_axis = axis == "kav" and ws.calibration is not None
+        self.setLabel("bottom", "Kav" if kav_axis else "Elution volume", units=None if kav_axis else "ml")
+        any_scaled = any(e.scale_to_max for e in ws.runs if e.visible)
+        self.setLabel("left", "A280 (AU, scaled ÷ max)" if any_scaled else "A280 (AU)")
+
+        active = ws.active_entry()
+        if active is not None:
+            md = active.run.metadata
+            sample = " ".join(str(active.run.notes.get("Sample", "")).split())
+            title = f"{md.get('Column_type', '')}: {md.get('Year/Date/Time', active.label)}"
+            title += f" - {sample}" if sample else ""
+            title += f"   ·   {md['Flowrate (ml/min)']} ml/min" if "Flowrate (ml/min)" in md else ""
+            self.setTitle(title, size="10pt", color="#DDDDDD")
+        else:
+            self.setTitle(None)
+        for i, e in enumerate(ws.runs):
+            if not e.visible:
+                continue
+            x, y = ws.x_values(e, axis), ws.y_values(e)
+            width = 2.5 if e is active else 1.3
+            name = e.label + (" (scaled)" if e.scale_to_max else "")
+            self.plot(x, y, pen=pg.mkPen(e.colour, width=width), name=name, connect="finite")
+
+        if active is not None and active.visible and active.result is not None:
+            self._draw_active(ws, active, axis, show_mw, selected_peak)
+
+        if ws.calibration is not None:
+            marks = [(0.0, "V0"), (1.0, "Vt")] if kav_axis else \
+                [(ws.calibration.V0_ml, "V0"), (ws.calibration.Vt_ml, "Vt")]
+            for xv, lab in marks:
+                self.addItem(pg.InfiniteLine(pos=xv, angle=90, label=lab,
+                                             pen=pg.mkPen(theme.GUIDE_COLOUR, width=1, style=Qt.DashLine),
+                                             labelOpts={"position": 0.95, "color": theme.GUIDE_COLOUR}))
+        if view is not None:
+            self.plotItem.vb.setRange(xRange=view[0], yRange=view[1], padding=0)
+        else:
+            self.plotItem.vb.enableAutoRange()
+            self.plotItem.vb.autoRange(padding=0.03)   # now, so a later keep_view reads the real range
+            (y0, y1) = self.plotItem.vb.viewRange()[1]
+            self.plotItem.vb.setYRange(y0, y1 + 0.25 * (y1 - y0), padding=0)   # room for peak labels
+        self._sync_pumpB()
+
+    def _draw_active(self, ws, e, axis, show_mw, selected_peak):
+        x, y = ws.x_values(e, axis), ws.y_values(e)
+        idx = e.result.peak_index
+        rows = ws.peak_rows()
+        finite = y[np.isfinite(y)]
+        top = float(finite.max()) if finite.size else 1.0
+        # fraction marks: short ticks along the bottom
+        fm = e.run.frac_mark_index
+        if len(fm):
+            h = 0.04 * top
+            xs = np.repeat(x[fm], 2)
+            ys = np.tile([0.0, h], len(fm))
+            self.plot(xs, ys, pen=pg.mkPen(theme.FRACTION_COLOUR, width=1), connect="pairs", name="Fractions")
+        # peak markers and numbers
+        if len(idx):
+            self.plot(x[idx], y[idx], pen=None, symbol="t", symbolSize=9,
+                      symbolBrush=theme.MARKER_COLOUR, symbolPen=None)
+            for n, (i, r) in enumerate(zip(idx, rows), start=1):
+                text = str(n)
+                if show_mw and np.isfinite(r.get("MW_kDa", np.nan)):
+                    text += f"\n{r['MW_kDa']:.0f} kDa"
+                lab = pg.TextItem(text, color=theme.MARKER_COLOUR, anchor=(0.5, 1.15))
+                lab.setPos(float(x[i]), float(y[i]))
+                self.addItem(lab)
+            if selected_peak is not None and 0 <= selected_peak < len(idx):
+                i = idx[selected_peak]
+                self.addItem(pg.InfiniteLine(pos=float(x[i]), angle=90,
+                                             pen=pg.mkPen(theme.SELECT_COLOUR, width=1.5)))
+        # PumpB %, only when the run used pump B
+        pb = e.run.pumpB_percent
+        if pb is not None and np.nanmax(np.nan_to_num(pb)) > 0:
+            self.plotItem.showAxis("right")
+            self.plotItem.getAxis("right").setLabel("PumpB", units="%")
+            self._pumpB_curve = pg.PlotCurveItem(x, pb, pen=pg.mkPen(theme.PUMPB_COLOUR, width=1.5, style=Qt.DashLine),
+                                                 connect="finite")
+            self.pumpB_view.addItem(self._pumpB_curve)
+        else:
+            self.plotItem.hideAxis("right")

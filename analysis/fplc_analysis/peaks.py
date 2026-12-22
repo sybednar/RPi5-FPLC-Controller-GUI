@@ -28,8 +28,10 @@ class Settings:
     smooth_ml: float = 0.05        # Savitzky-Golay window, ml (0 = no smoothing)
     polyorder: int = 3             # Savitzky-Golay polynomial order
     baseline: str | None = None    # None or "asls"
-    asls_lam: float = 1e5
-    asls_p: float = 0.01
+    # AsLS lambda is per data point; FPLC_GUI logs ~1000 points/ml, where the old
+    # GUI default (1e5) bends into the peaks. 1e11 keeps the baseline stiff over ml.
+    asls_lam: float = 1e11
+    asls_p: float = 0.001
     asls_max_iter: int = 10
     min_prominence: float = 0.003  # AU
     min_height: float | None = None  # AU above the processed baseline, optional
