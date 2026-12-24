@@ -1,12 +1,12 @@
 #data_analysis ver 0.5.2
 #09-29-25 enchanced replot_from_csv function to incorporate pumpB% data plotting
 #12-04-26 revised plot_view to handle multistep program chromatograms
+#12-24-26 (GUI 0.7.0) peak smoothing/detection removed: peak analysis now lives in
+#the separate analysis program (analysis/fplc_analysis in the repo)
 import os
 import csv
 import pandas as pd
 from PySide6.QtWidgets import QFileDialog
-from scipy.signal import savgol_filter, find_peaks
-from pybaselines.whittaker import asls
 
 
 def extract_metadata_from_csv(csv_path):
@@ -134,48 +134,3 @@ def replot_from_csv(basepath, plot_widget, run_volume, max_y_value, update_plot,
         max_y_value=max_y_value,
         pumpB_percent_data=pumpB_percent_data
     )
-
-    
-def apply_savgol_smoothing_with_frac_marks(csv_path, window_length=51, polyorder=3):
-    """
-    Applies Savitzky-Golay smoothing to Chan1_AU280 (AU) and returns a DataFrame
-    with smoothed data and scaled Frac_Mark spikes.
-    """
-    df = pd.read_csv(csv_path)
-    if "Chan1_AU280 (AU)" in df.columns and df["Chan1_AU280 (AU)"].notna().sum() >= window_length:
-        smoothed = savgol_filter(df["Chan1_AU280 (AU)"].ffill(), window_length, polyorder)
-        df["Chan1_AU280_Smoothed (AU)"] = smoothed
-        
-        max_y = max(df["Chan1_AU280 (AU)"].max(), smoothed.max())
-        df["Frac_Mark_Scaled"] = df["Frac_Mark"].apply(lambda x: 0.1 * max_y if x == 1.0 else 0.0)
-        
-        df.to_csv(csv_path, index=False)
-        return df
-    else:
-        raise ValueError("Insufficient data points or missing column for smoothing.")    
-
-def smooth_and_detect_peaks(csv_path, window_length, polyorder, distance=100, baseline_correction=False, lam=1e5, p=0.01, max_iter=10):
-    df = pd.read_csv(csv_path)
-
-    # Apply baseline correction if enabled
-    if baseline_correction:
-        baseline, _ = asls(df["Chan1_AU280 (AU)"].values, lam=lam, p=p, max_iter=max_iter)
-        corrected = df["Chan1_AU280 (AU)"].values - baseline
-    else:
-        corrected = df["Chan1_AU280 (AU)"].values
-    # Apply Savitzky-Golay smoothing
-    df["Chan1_AU280_Smoothed (AU)"] = savgol_filter(corrected, window_length, polyorder)
-
-    # Scale fraction marks to 10% of max absorbance
-    max_abs = max(df["Chan1_AU280 (AU)"].max(), df["Chan1_AU280_Smoothed (AU)"].max())
-    df["Frac_Mark_Scaled"] = df["Frac_Mark"].apply(lambda x: 0.1 * max_abs if x == 1.0 else 0.0)
-
-    # Detect peaks
-    peaks, _ = find_peaks(df["Chan1_AU280_Smoothed (AU)"], height=0.05 * max_abs, distance=distance)
-    frac_mark_indices = df.index[df["Frac_Mark"] == 1.0].tolist()
-
-    return df, peaks, frac_mark_indices
-
-
-
-

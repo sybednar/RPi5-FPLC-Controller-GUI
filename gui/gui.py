@@ -1,6 +1,6 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
-#ver 0.6.0 - Peak_ID button greyed out (PEAK_ID_ENABLED below) while peak analysis
-#moves to the separate analysis program
+#ver 0.7.0 - Peak_ID replaced by the FPLC_analysis button, which starts the separate
+#analysis program (analysis/ in the repo); old Peak_ID dialog and code removed
 #adding plotting of pumpB percent
 #added set fraction volume 
 import sys
@@ -8,6 +8,7 @@ import os
 import csv
 import time
 import threading
+import subprocess
 import gpiod
 import re
 from gpiod.line import Direction, Value
@@ -34,11 +35,14 @@ from plotting import create_plot_widget, update_plot
 from data_logger import DataLogger
 from listener import ReceiveClientSignalsAndData
 from method_editor import MethodEditor
-from data_analysis import replot_from_csv, smooth_and_detect_peaks, extract_metadata_from_csv, extract_sample_tag_from_filename
+from data_analysis import replot_from_csv, extract_metadata_from_csv, extract_sample_tag_from_filename
 
 import data_analysis
 
-PEAK_ID_ENABLED = False  # ver 0.6.0 - see _set_peak_id_available()
+# ver 0.7.0 - where the analysis program (FPLC_analysis button) lives. It is
+# started with this GUI's own Python, so it uses the same installed packages.
+# Change ANALYSIS_DIR if the repo is cloned somewhere else.
+ANALYSIS_DIR = os.path.expanduser("~/RPi5-FPLC-Controller-GUI/analysis")
 print("Using data_analysis from:", data_analysis.__file__)
                
 def make_sample_tag(sample_text, max_len=10):
@@ -313,182 +317,6 @@ class SolventExchangeDialog(QDialog):
         self.pumpB_button.setStyleSheet("")  # ver 0.5.8
         self.close()
 
-class AdaptiveStepSpinBox(QDoubleSpinBox):
-    def stepBy(self, steps):
-        current = self.value()
-        if current < 1000:
-            step = 100
-        elif current < 10000:
-            step = 1000
-        elif current < 100000:
-            step = 10000
-        elif current < 1e6:
-            step = 100000
-        else:
-            step = 1e6
-        self.setSingleStep(step)
-        super().stepBy(steps)
-
-
-class PeakSmoothingDialog(QDialog):
-    parameters_changed = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Baseline and Peak Smoothing")
-        self.setMinimumWidth(500)
-
-        main_layout = QVBoxLayout()
-        grid_layout = QGridLayout()
-        self.move(200,200)
-        # --- Open Data File Button ---
-        self.open_data_button = QPushButton("Open Data File")
-        main_layout.addWidget(self.open_data_button)
-        if parent and hasattr(parent, 'Regraph_data_file'):
-            self.open_data_button.clicked.connect(lambda: parent.Regraph_data_file(show_exit_dialog=False))
-            #self.open_data_button.clicked.connect(parent.Regraph_data_file)
-
-        # --- Section Headers ---
-        self.left_header = QLabel("<b>Baseline Correction</b>")
-        self.right_header = QLabel("<b>Peak Detection</b>")
-        self.left_header.setAlignment(Qt.AlignCenter)
-        self.right_header.setAlignment(Qt.AlignCenter)
-        grid_layout.addWidget(self.left_header, 0, 0)
-        grid_layout.addWidget(self.right_header, 0, 1)
-
-        # --- Baseline Controls ---
-        self.baseline_checkbox = QPushButton("AsLS Baseline (OFF)")
-        self.baseline_checkbox.setCheckable(True)
-        self.baseline_checkbox.setChecked(False)
-        self.baseline_checkbox.clicked.connect(self.toggle_baseline)
-
-        self.lam_label = QLabel("AsLS λ (lambda):")
-        self.lam_spin = AdaptiveStepSpinBox()
-        self.lam_spin.setRange(1e2, 1e8)
-        self.lam_spin.setDecimals(0)
-        self.lam_spin.setValue(1e5)
-
-        self.p_label = QLabel("AsLS p:")
-        self.p_spin = QDoubleSpinBox()
-        self.p_spin.setRange(0.001, 1.0)
-        self.p_spin.setDecimals(3)
-        self.p_spin.setSingleStep(0.01)
-        self.p_spin.setValue(0.01)
-
-        self.max_iter_label = QLabel("AsLS max_iter:")
-        self.max_iter_spin = QSpinBox()
-        self.max_iter_spin.setRange(1, 50)
-        self.max_iter_spin.setValue(10)
-
-        # --- Peak Detection Controls ---
-        self.peak_id_button = QPushButton("Peak_ID (OFF)")
-        self.peak_id_button.setCheckable(True)
-        self.peak_id_button.setChecked(False)
-        self.peak_id_button.clicked.connect(self.toggle_peak_id)
-        self.peak_id_on = False
-
-        self.window_label = QLabel("SG_Window Length (odd):")
-        self.window_spin = QSpinBox()
-        self.window_spin.setRange(5, 199)
-        self.window_spin.setSingleStep(2)
-        self.window_spin.setValue(51)
-
-        self.poly_label = QLabel("SG_Polynomial Order:")
-        self.poly_spin = QSpinBox()
-        self.poly_spin.setRange(1, 10)
-        self.poly_spin.setValue(3)
-
-        self.distance_label = QLabel("Min Distance Between Peaks:")
-        self.distance_spin = QSpinBox()
-        self.distance_spin.setRange(1, 1000)
-        self.distance_spin.setValue(100)
-
-        # --- Add Widgets to Grid ---
-        grid_layout.addWidget(self.baseline_checkbox, 1, 0)
-        grid_layout.addWidget(self.lam_label, 2, 0)
-        grid_layout.addWidget(self.lam_spin, 3, 0)
-        grid_layout.addWidget(self.p_label, 4, 0)
-        grid_layout.addWidget(self.p_spin, 5, 0)
-        grid_layout.addWidget(self.max_iter_label, 6, 0)
-        grid_layout.addWidget(self.max_iter_spin, 7, 0)
-
-        grid_layout.addWidget(self.peak_id_button, 1, 1)
-        grid_layout.addWidget(self.window_label, 2, 1)
-        grid_layout.addWidget(self.window_spin, 3, 1)
-        grid_layout.addWidget(self.poly_label, 4, 1)
-        grid_layout.addWidget(self.poly_spin, 5, 1)
-        grid_layout.addWidget(self.distance_label, 6, 1)
-        grid_layout.addWidget(self.distance_spin, 7, 1)
-
-        # --- Confirm and Exit Buttons ---
-        button_layout = QHBoxLayout()
-        self.confirm_button = QPushButton("Save Processed Data")
-        self.exit_button = QPushButton("Exit")
-        button_layout.addWidget(self.confirm_button)
-        button_layout.addWidget(self.exit_button)
-
-        main_layout.addLayout(grid_layout)
-        main_layout.addLayout(button_layout)
-        self.setLayout(main_layout)
-
-        self.confirm_button.clicked.connect(self.accept)
-        self.exit_button.clicked.connect(self.reject)
-
-        for spin in [self.lam_spin, self.p_spin, self.max_iter_spin, self.window_spin, self.poly_spin, self.distance_spin]:
-            spin.valueChanged.connect(lambda _: self.parameters_changed.emit())
-        self.baseline_checkbox.clicked.connect(lambda: self.parameters_changed.emit())
-
-        self.update_baseline_controls()
-        self.update_peak_controls()
-
-    def toggle_baseline(self):
-        is_checked = self.baseline_checkbox.isChecked()
-        self.baseline_checkbox.setText("AsLS Baseline (ON)" if is_checked else "AsLS Baseline (OFF)")
-        self.update_baseline_controls()
-
-    def update_baseline_controls(self):
-        enabled = self.baseline_checkbox.isChecked()
-        for widget in [self.lam_spin, self.p_spin, self.max_iter_spin]:
-            widget.setEnabled(enabled)
-            palette = widget.palette()
-            palette.setColor(QPalette.ColorRole.Text, QColor("white") if enabled else QColor("gray"))
-            widget.setPalette(palette)
-
-        for label in [self.lam_label, self.p_label, self.max_iter_label]:
-            palette = label.palette()
-            palette.setColor(QPalette.ColorRole.WindowText, QColor("white") if enabled else QColor("gray"))
-            label.setPalette(palette)
-
-    def toggle_peak_id(self):
-        self.peak_id_on = not self.peak_id_on
-        self.peak_id_button.setText("Peak_ID (ON)" if self.peak_id_on else "Peak_ID (OFF)")
-        self.update_peak_controls()
-        self.parameters_changed.emit()
-
-    def update_peak_controls(self):
-        enabled = self.peak_id_on
-        for widget in [self.window_spin, self.poly_spin, self.distance_spin]:
-            widget.setEnabled(enabled)
-            palette = widget.palette()
-            palette.setColor(QPalette.ColorRole.Text, QColor("white") if enabled else QColor("gray"))
-            widget.setPalette(palette)
-        for label in [self.window_label, self.poly_label, self.distance_label]:
-            palette = label.palette()
-            palette.setColor(QPalette.ColorRole.WindowText, QColor("white") if enabled else QColor("gray"))
-            label.setPalette(palette)
-
-    def get_values(self):
-        return (
-            self.window_spin.value(),
-            self.poly_spin.value(),
-            self.peak_id_on,
-            self.distance_spin.value(),
-            self.baseline_checkbox.isChecked(),
-            self.lam_spin.value(),
-            self.p_spin.value(),
-            self.max_iter_spin.value()
-        )
-
 class NotesDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -756,14 +584,11 @@ class FPLCSystemApp(QMainWindow):
         #self.Regraph_button.setStyleSheet("color: blue;")
 
 
-        self.Peak_Processing_button = QPushButton("Peak_ID", container)
+        self.Peak_Processing_button = QPushButton("FPLC_analysis", container)  # ver 0.7.0 - was Peak_ID
         self.Peak_Processing_button.setGeometry(874, 180, 100, 30)
-        self.Peak_Processing_button.clicked.connect(self.Peak_Smoothing_PeakID)
-        # ver 0.6.0 - Peak_ID is retired while peak analysis moves to the separate
-        # analysis program (analysis/ in the repo). The button stays visible but
-        # greyed out; set_all_buttons_enabled() keeps it that way. To turn it
-        # back on, set PEAK_ID_ENABLED = True at the top of this file.
-        self._set_peak_id_available()
+        self.Peak_Processing_button.setToolTip("Open the FPLC analysis program (peaks, overlays, calibration)")
+        self.Peak_Processing_button.clicked.connect(self.open_fplc_analysis)
+        self.analysis_process = None
 
         self.run_notes_button = QPushButton("Run Notes", container)
         self.run_notes_button.setGeometry(874, 260, 100, 30)
@@ -852,21 +677,6 @@ class FPLCSystemApp(QMainWindow):
         self.user_notes["Other_Notes"] += " " + method_text
         self.logger.write_run_notes(self.user_notes, self.run_id)  # ver 0.4.7.1 - same identifier as the CSV/PNG, not an independently-generated timestamp
         
-    def _set_peak_id_available(self):
-        """ver 0.6.0 - grey out Peak_ID unless PEAK_ID_ENABLED is True."""
-        button = self.Peak_Processing_button
-        button.setEnabled(PEAK_ID_ENABLED)
-        if PEAK_ID_ENABLED:
-            button.setGraphicsEffect(None)
-            button.setStyleSheet("")
-            button.setToolTip("")
-        else:
-            effect = QGraphicsOpacityEffect()
-            effect.setOpacity(0.4)
-            button.setGraphicsEffect(effect)
-            button.setStyleSheet("color: gray; background-color: #444;")
-            button.setToolTip("Peak analysis is moving to the separate analysis program")
-
     def set_all_buttons_enabled(self, enabled: bool):
         """
         Enable or disable all QPushButton widgets in the GUI,
@@ -879,8 +689,6 @@ class FPLCSystemApp(QMainWindow):
                 button.setEnabled(True)
                 button.setGraphicsEffect(None)
                 button.setStyleSheet("")# Reset style
-            elif button is getattr(self, "Peak_Processing_button", None):  # ver 0.6.0
-                self._set_peak_id_available()
             elif button.text() == "Run_Method":
                 button.setEnabled(not self.is_running)
                 if self.is_running:
@@ -1102,190 +910,30 @@ class FPLCSystemApp(QMainWindow):
         except Exception as e:
             print(f"Error during replot: {e}")
  
-    def Peak_Smoothing_PeakID(self):
-        print("Peak_Smoothing Button clicked")
-        # Clear plot and reset before analysis
-        self.clear_plot_and_reset()
-        dialog = PeakSmoothingDialog(self)
-        dialog.rejected.connect(self.clear_plot_and_reset)
-  
-        def apply_and_plot():
-            window_length, polyorder, peak_id_on, distance, baseline_on, lam, p, max_iter = dialog.get_values()
+    def open_fplc_analysis(self):
+        """ver 0.7.0 - start the analysis program as a separate process, so a
+        slow or failed analysis can never affect the instrument. A run open in
+        Plot View (self.csv_path) is passed along and opens in the window."""
+        if self.analysis_process is not None and self.analysis_process.poll() is None:
+            QMessageBox.information(self, "FPLC analysis", "The FPLC analysis window is already open.")
+            return
+        if not os.path.isfile(os.path.join(ANALYSIS_DIR, "app", "__main__.py")):
+            QMessageBox.warning(self, "FPLC analysis",
+                                f"The analysis program was not found in\n{ANALYSIS_DIR}\n\n"
+                                "Clone the repository there (git clone "
+                                "https://github.com/sybednar/RPi5-FPLC-Controller-GUI.git) "
+                                "or set ANALYSIS_DIR at the top of gui.py.")
+            return
+        args = [sys.executable, "-m", "app"]
+        run_file = getattr(self, "csv_path", None)
+        if run_file and os.path.isfile(run_file):
+            args.append(run_file)
+        try:
+            self.analysis_process = subprocess.Popen(args, cwd=ANALYSIS_DIR, start_new_session=True)
+            print(f"FPLC analysis started (pid {self.analysis_process.pid})")
+        except OSError as e:
+            QMessageBox.warning(self, "FPLC analysis", f"Could not start the analysis program:\n{e}")
 
-            try:
-                if hasattr(self, 'csv_path'):
-                    metadata = extract_metadata_from_csv(self.csv_path)
-                    df, peaks, frac_marks = smooth_and_detect_peaks(
-                        self.csv_path,
-                        window_length,
-                        polyorder,
-                        distance,
-                        baseline_correction=baseline_on,
-                        lam=lam,
-                        p=p,
-                        max_iter=max_iter
-                    )
-
-                    x = df["Eluate_Volume (ml)"]
-                    y_raw = df["Chan1_AU280 (AU)"]
-                    y_smooth = df["Chan1_AU280_Smoothed (AU)"]
-                    y_frac = df["Frac_Mark_Scaled"]
-                    max_y = max(y_raw.max(), y_smooth.max()) * 1.1
-                    x_max = df["RUN_VOLUME (ml)"].dropna().values[0] if "RUN_VOLUME (ml)" in df.columns and df["RUN_VOLUME (ml)"].notna().any() else x.max()
-
-                    self.plot_widget.clear()
-                    pen_raw = pg.mkPen(color='c', width=2)
-                    pen_smooth = pg.mkPen(color='g', width=2)
-                    pen_frac = pg.mkPen(color='m', width=2)
-
-                    self.plot_widget.plot(x, y_raw, pen=pen_raw, name="Raw AU280")
-                    self.plot_widget.plot(x, y_smooth, pen=pen_smooth, name="Smoothed AU280")
-                    self.plot_widget.plot(x, y_frac, pen=pen_frac, name="Fraction")
-                                       
-                    # --- PumpB % Plotting (Reference Only; not smoothed) ---
-                    if 'PumpB_percent' in df.columns and df['PumpB_percent'].notna().any() and df['PumpB_percent'].any():
-                        x = df["Eluate_Volume (ml)"]
-                        pumpB_percent_data = df['PumpB_percent'].values
-
-                        # Initialize right axis if not already present
-                        if not hasattr(self.plot_widget, 'right_axis') or self.plot_widget.right_axis is None:
-                            right_axis = pg.ViewBox()
-                            self.plot_widget.scene().addItem(right_axis)
-                            self.plot_widget.getPlotItem().showAxis('right')
-                            self.plot_widget.getPlotItem().getAxis('right').linkToView(right_axis)
-                            self.plot_widget.getPlotItem().getAxis('right').setLabel('PumpB %', units='%')
-                            right_axis.setXLink(self.plot_widget)
-                            self.plot_widget.right_axis = right_axis
-                            self.plot_widget.getPlotItem().getAxis('right').setRange(0, 100)
-                            self.plot_widget.right_axis.setYRange(0, 100)
-
-                        # Clear previous PumpB plot if any
-                        if hasattr(self.plot_widget, 'right_axis') and self.plot_widget.right_axis is not None:
-                            self.plot_widget.right_axis.clear()
-
-                        # Plot PumpB % as dashed red line
-                        pen_pumpB = pg.mkPen(color='r', width=2, style=pg.QtCore.Qt.DashLine)
-                        curve_pumpB = pg.PlotCurveItem(x=x.values, y=pumpB_percent_data, pen=pen_pumpB, name='PumpB %')
-                        self.plot_widget.right_axis.addItem(curve_pumpB)
-                        
-                        # Prevent duplicate legend entry
-                        legend_items = [item[1].text for item in self.plot_widget.plotItem.legend.items]
-                        if 'PumpB %' not in legend_items:
-                            self.plot_widget.plotItem.legend.addItem(curve_pumpB, 'PumpB %')
-
-
-                        # Sync right axis view
-                        def update_views():
-                            if hasattr(self.plot_widget, 'right_axis') and self.plot_widget.right_axis is not None:
-                                self.plot_widget.right_axis.setGeometry(self.plot_widget.getPlotItem().vb.sceneBoundingRect())
-                                self.plot_widget.right_axis.linkedViewChanged(self.plot_widget.getPlotItem().vb, self.plot_widget.right_axis.XAxis)
-
-                        self.plot_widget.getPlotItem().vb.sigResized.connect(update_views)
-
-
-
-                    self.plot_widget.setYRange(0, max_y)
-                    self.plot_widget.setXRange(0, x_max)
-
-                    # Peak labeling
-                    if peak_id_on:
-                        df["Peak_ID"] = ""
-                        for i, peak in enumerate(peaks, start=1):
-                            peak_x = x.iloc[peak]
-                            peak_y = y_smooth[peak]
-                            label = pg.TextItem(text=str(i), color='w', anchor=(0.5, 1.0))
-                            label.setPos(peak_x, peak_y)
-                            self.plot_widget.addItem(label)
-                            df.at[peak, "Peak_ID"] = f"Peak_{i}"
-
-                        for i, idx in enumerate(frac_marks, start=1):
-                            mark_x = x.iloc[idx]
-                            mark_y = y_frac[idx]
-                            label = pg.TextItem(text=f"f{i}", color='w', anchor=(0.5, 1.0))
-                            label.setPos(mark_x, mark_y)
-                            self.plot_widget.addItem(label)
-
-                    column_type = metadata.get("Column_type", "Unknown Column")
-                    run_datetime = metadata.get("Year/Date/Time", "Unknown Time")
-                    flowrate = metadata.get("Flowrate (ml/min)", "N/A")
-                    sample_tag = extract_sample_tag_from_filename(self.csv_path)  # ver 0.5.2
-                    title_stamp = f"{run_datetime} - {sample_tag}" if sample_tag else run_datetime  # ver 0.5.2
-                    plot_title = f"<b><br>{column_type}: {title_stamp}</b><br>Flowrate: {flowrate} ml/min"
-                    self.plot_widget.setTitle(plot_title, size='12pt', color='w')
-
-                    dialog.df = df
-                    dialog.metadata = metadata
-
-            except Exception as e:
-                print(f"Error during smoothing: {e}")
-
-        dialog.parameters_changed.connect(apply_and_plot)
-        apply_and_plot()
-        result = dialog.exec()
-
-        if result == QDialog.DialogCode.Accepted:
-            df = dialog.df
-            metadata = dialog.metadata
-            window_length, polyorder, peak_id_on, distance, baseline_on, lam, p, max_iter = dialog.get_values()
-            
-            base_name = os.path.splitext(os.path.basename(self.csv_path))[0]
-            default_dir = os.path.join(os.path.dirname(self.csv_path), 'Processed_data_and_plots')            
-            os.makedirs(default_dir, exist_ok=True)
-            save_dir = QFileDialog.getExistingDirectory(self, "Select Save Directory", default_dir, QFileDialog.Option.ShowDirsOnly)
-
-            if save_dir:
-                processed_csv = os.path.join(save_dir, f"{base_name}_processed.csv")
-                processed_png = os.path.join(save_dir, f"{base_name}_processed.png")
-
-                written_fields = set()
-
-                with open(processed_csv, 'w', encoding='utf-8') as f:
-                    f.write("Parameter,Value\n")
-
-                    # Write metadata
-                    for key in ["Column_type", "Year/Date/Time"]:
-                        if key in metadata and key not in written_fields:
-                            f.write(f"{key},{metadata[key]}\n")
-                            written_fields.add(key)
-
-                    # Write run notes (only once per field)
-                    notes_filename = f"{base_name}_run_notes.csv"
-                    notes_path = os.path.join(os.path.dirname(self.csv_path), notes_filename)
-                    if os.path.exists(notes_path):
-                        with open(notes_path, 'r', encoding='utf-8') as notes_file:
-                            reader = csv.reader(notes_file)
-                            next(reader)# Skip header
-                            for row in reader:
-                                if len(row) == 2 and row[0] not in written_fields:
-                                    f.write(f"{row[0]},{row[1]}\n")
-                                    written_fields.add(row[0])
-                        
-                    # Save peak processing parameters
-                    f.write(f"\n")
-                    f.write(f"Processing parameters\n")
-                    f.write(f"AsLS Baseline,{'ON' if baseline_on else 'OFF'}\n")
-                    if baseline_on:
-                        f.write(f"AsLS lambda,{lam}\n")
-                        f.write(f"AsLS p,{p}\n")
-                        f.write(f"AsLS max_iter,{max_iter}\n")
-                    f.write(f"SG Window Length,{window_length}\n")
-                    f.write(f"SG Polynomial Order,{polyorder}\n")
-                    f.write("\n") # Blank line between metadata and data                 
-                    df[["Eluate_Volume (ml)", "Chan1_AU280 (AU)", "Chan1_AU280_Smoothed (AU)", "Frac_Mark_Scaled", "Peak_ID"]].to_csv(f, index=False)
-
-                exporter = ImageExporter(self.plot_widget.plotItem)
-                exporter.export(processed_png)
-
-                print(f"Saved: {processed_csv}")
-                print(f"Saved: {processed_png}")
-            else:
-                print("Save canceled: No directory selected.")
-        else:
-            print("Dialog closed without saving. Clearing plot.")
-            self.plot_widget.clear()
-            self.plot_widget.setTitle("")
-            self.csv_path = None            
-   
     def toggle_pump_calibration(self):
         print("Pump_Calibration Button clicked")
         #self.toggle_pump_calibration_mode = 'OFF'
