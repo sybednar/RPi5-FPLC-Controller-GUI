@@ -92,3 +92,16 @@ def test_wrong_peak_count_is_refused():
     std = analyse(load_run(STANDARDS)).peaks
     with pytest.raises(ValueError):
         match_standards(std, NAMES[:5], MW_KDA[:5], Vt_ml=24.0)
+
+
+def test_standards_table():
+    from fplc_analysis import frictional_ratio, load_standards, siegel_monty_mass
+    table = {s.name: s for s in load_standards()}
+    usual = {n for n, s in table.items() if s.usual}
+    assert usual == {"RNase A", "Carbonic anhydrase", "Ovalbumin", "Conalbumin", "yADH",
+                     "beta-Amylase", "Apoferritin", "Thyroglobulin"}
+    for n in usual - {"RNase A"}:         # Siegel-Monty mass within 6 % of the listed MW
+        s = table[n]
+        assert siegel_monty_mass(s.rs_nm, s.s20w, s.vbar_ml_g) == pytest.approx(s.mw_da, rel=0.06), n
+    assert table["Apoferritin"].rs_nm == 6.65 and table["Apoferritin"].s20w == 17.0
+    assert 1.0 < frictional_ratio(table["Thyroglobulin"].rs_nm, table["Thyroglobulin"].mw_da) < 1.6

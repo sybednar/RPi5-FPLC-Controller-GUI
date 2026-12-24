@@ -9,7 +9,7 @@ import numpy as np
 from .model import Workspace
 
 PEAK_KEYS = [("peak", "Peak"), ("Ve_ml", "Ve (ml)"), ("Kav", "Kav"), ("MW_kDa", "MW (kDa)"),
-             ("height_AU", "Height (AU)"), ("prominence_AU", "Prominence (AU)"), ("fwhm_ml", "Width at half height (ml)"),
+             ("height_AU", "Height (AU)"), ("prominence_AU", "Prominence (AU)"), ("fwhm_ml", "Width at half prominence (ml)"),
              ("start_ml", "Start (ml)"), ("end_ml", "End (ml)"), ("area_AU_ml", "Area (AU*ml)"), ("fraction", "Fraction")]
 
 

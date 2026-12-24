@@ -67,15 +67,91 @@ python3 -m app                 # or: python3 -m app path/to/run.csv ...
   side by the minimum prominence, which removes the ripples that the old
   height-only rule counted as peaks.
 - **Describes each peak**: elution volume (apex), height, prominence, width at
-  half height, start and end, area above a straight line drawn between start and
+  half prominence, start and end, area above a straight line drawn between start and
   end, and the fraction that collected the apex.
 - **Calibrates SEC columns**: V0 from a Blue Dextran run, Vt from the bed volume,
   Kav = (Ve − V0)/(Vt − V0), and a least-squares fit of log10(MW) against Kav.
   Calibrations are saved as JSON, one file per column, in `columns/`.
 
 Width and area are approximate for peaks that overlap without returning to
-baseline (β-amylase and yADH, for example): there the half-height width is
-measured on the combined shape.
+baseline (β-amylase and yADH, for example): there the width is measured on the
+combined shape.
+
+## Protein standards table
+
+`standards/protein_standards.csv` is the lab's table of calibration standards:
+molecular weight, subunit MW, Stokes radius (Rs, nm), sedimentation coefficient
+(s20,w), partial specific volume (ml/g), whether it is one of the usual
+standards, and the source of Rs and S. The Calibration tab's list of standards
+and its MW values come from this file, and it holds what the Stokes-radius and
+Siegel–Monty calculations need. To change a value, edit the CSV (any
+spreadsheet program will do) and keep the source column up to date.
+
+`standards/protein_standards_2026-12-23.xlsx` is the original compilation
+(literature and the CRC Handbook of Biochemistry and Molecular Biology), kept
+as the record the CSV was made from. Apoferritin uses Rs 6.65 nm and
+s20,w 17.0 S measured by sedimentation velocity
+([May et al. 2010](https://doi.org/10.1016/j.bbagen.2010.03.012)); older
+gel-filtration tables give 6.1 nm. RNase A uses s20,w 2.0 S from Erickson 2009.
+
+For the usual standards, the native mass calculated from Rs, S and partial
+specific volume (Siegel–Monty, below) agrees with the listed MW within 5 %,
+except RNase A (−9 %, sensitive to its low partial specific volume).
+
+## Methods and references
+
+What the program does to the data, step by step, with the published method
+behind each step. Please cite the methods (and the software) if results from
+this program appear in a publication.
+
+1. **Absorbance from the detector signal.** A280 = detector voltage × AUFS /
+   full-scale voltage (0.1 V for the UV-M II), the same conversion FPLC_GUI
+   uses but without its clamp at 0.001 AU, so values below zero are kept.
+2. **Smoothing (optional, on by default).** Savitzky–Golay smoothing: a local
+   least-squares polynomial fit in a moving window
+   ([Savitzky & Golay 1964](https://doi.org/10.1021/ac60214a047)), using
+   `scipy.signal.savgol_filter` (SciPy:
+   [Virtanen et al. 2020](https://doi.org/10.1038/s41592-019-0686-2)). The
+   window is set in ml and converted to the nearest odd number of data points
+   (default 0.05 ml, polynomial order 3).
+3. **Baseline correction (optional, off by default).** Asymmetric least squares
+   (AsLS) smoothing (Eilers, P.H.C. & Boelens, H.F.M. 2005, *Baseline correction
+   with asymmetric least squares smoothing*, Leiden University Medical Centre
+   report; no DOI), a penalised least-squares (Whittaker) smoother
+   ([Eilers 2003](https://doi.org/10.1021/ac034173t)) that weights points above
+   the fit less than points below it, so it follows the bottom of the trace.
+   Implemented with pybaselines (Erb, D., *pybaselines: A Python library of
+   algorithms for the baseline correction of experimental data*,
+   [doi:10.5281/zenodo.5608581](https://doi.org/10.5281/zenodo.5608581)).
+4. **Peak detection.** Local maxima of the processed trace, kept only if their
+   topographic prominence (height above the higher of the two lowest points
+   separating the peak from higher neighbouring signal) reaches the set minimum
+   and they are at least the set distance apart: `scipy.signal.find_peaks` and
+   `peak_prominences` (SciPy, above).
+5. **Peak width, start, end and area.** Width is the full width at half
+   prominence (`scipy.signal.peak_widths`, rel_height = 0.5). Start and end are
+   the lowest points between a peak and its neighbours (valley to valley), or
+   within four widths on an outer side. Area is the trapezoidal integral of the
+   trace above a straight line drawn from start to end (drop-line baseline).
+   These are common practice rather than a single published method.
+6. **Size-exclusion calibration.** Partition coefficient
+   Kav = (Ve − V0)/(Vt − V0)
+   ([Laurent & Killander 1964](https://doi.org/10.1016/s0021-9673%2800%2986637-6)),
+   with log10(MW) fitted to Kav by least squares, after the linear relation
+   between log MW and elution volume for globular proteins shown by
+   [Andrews 1964](https://doi.org/10.1042/bj0910222). MW values are apparent:
+   SEC separates by size and shape in solution, not by mass.
+7. **Native mass from Stokes radius and S (Siegel–Monty).**
+   M = 6πηN·Rs·s20,w / (1 − v̄ρ), water at 20 °C
+   ([Siegel & Monty 1966](https://doi.org/10.1016/0926-6585%2866%2990333-5);
+   [Erickson 2009](https://doi.org/10.1007/s12575-009-9008-x), eq. 7.1a), with
+   frictional ratio Rs/Rmin, Rmin = 0.066 M^(1/3) nm (Erickson 2009).
+   `fplc_analysis.siegel_monty_mass` and `frictional_ratio`.
+
+**Software:** NumPy ([Harris et al. 2020](https://doi.org/10.1038/s41586-020-2649-2)),
+pandas ([McKinney 2010](https://doi.org/10.25080/Majora-92bf1922-00a)), SciPy and
+pybaselines (above); the window uses PySide6 (Qt for Python,
+https://doc.qt.io/qtforpython-6/) and pyqtgraph (https://www.pyqtgraph.org).
 
 ## Quick start
 

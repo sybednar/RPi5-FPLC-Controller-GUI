@@ -10,8 +10,10 @@ No screen code here, so it runs on the GUI Pi, a laptop or a test server alike.
 from .calibration import ColumnCalibration, Standard, match_standards, void_volume
 from .io import Run, load_run, read_run_notes
 from .peaks import Result, Settings, analyse, process
+from .standards import ProteinStandard, frictional_ratio, load_standards, siegel_monty_mass
 
 __version__ = "0.1.0"
 
 __all__ = ["Run", "load_run", "read_run_notes", "Settings", "Result", "analyse", "process",
-           "ColumnCalibration", "Standard", "match_standards", "void_volume", "__version__"]
+           "ColumnCalibration", "Standard", "match_standards", "void_volume",
+           "ProteinStandard", "load_standards", "siegel_monty_mass", "frictional_ratio", "__version__"]

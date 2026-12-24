@@ -70,11 +70,16 @@ def test_calibration_built_in_window(window, app):
     c = build_calibration(window, app)
     cal = window.ws.calibration
     assert c.v0.value() == pytest.approx(8.597, abs=0.001)
-    assert cal.r_squared == pytest.approx(0.976, abs=0.002)
-    assert cal.slope == pytest.approx(-4.127, abs=0.01)
     assert len(cal.standards) == 6
+    # the window's fit equals the package's, with MW taken from the standards table
+    from fplc_analysis import ColumnCalibration, Standard, load_standards
+    mw = {s.name: s.mw_kDa for s in load_standards()}
+    ref = ColumnCalibration("ref", cal.V0_ml, 24.0,
+                            [Standard(s.name, mw[s.name], s.Ve_ml) for s in cal.standards]).fit()
+    assert cal.slope == pytest.approx(ref.slope) and cal.r_squared == pytest.approx(ref.r_squared)
+    assert cal.r_squared > 0.96
     # MW now shown in the peak table
-    assert window.peaks_tab.table.item(0, 3).text() == "921.4"
+    assert float(window.peaks_tab.table.item(0, 3).text()) == pytest.approx(float(ref.mw_kDa(12.963)), abs=0.1)
     # Kav axis becomes available and draws
     window.axis.setCurrentIndex(1)
     app.processEvents()
@@ -127,4 +132,4 @@ def test_save_results(window, app, tmp_path):
             break
         peaks.append(r)
     assert len(peaks) == 7
-    assert ["R squared", "0.9760"] in rows
+    assert any(r[:1] == ["R squared"] for r in rows)

@@ -12,17 +12,24 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleS
                                QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from fplc_analysis import ColumnCalibration, Standard, void_volume
+from fplc_analysis import ColumnCalibration, Standard, load_standards, void_volume
 
 from .model import Workspace
 
-# Standards offered in the list (MW in kDa). The first six are the Dec 2026
-# Superose 6 set and are used by "Auto-assign"; any name can also be typed.
-PRESETS = [("Thyroglobulin", 669.0), ("Apoferritin", 443.0), ("beta-Amylase", 200.0),
-           ("yADH", 150.0), ("Conalbumin", 75.0), ("RNase A", 13.7),
-           ("Ferritin", 440.0), ("Aldolase", 158.0), ("BSA", 66.4), ("Ovalbumin", 44.0),
-           ("Carbonic anhydrase", 29.0), ("Cytochrome c", 12.4), ("Aprotinin", 6.5)]
-AUTO_KIT = PRESETS[:6]
+# Standards offered in the list: the lab's table, standards/protein_standards.csv
+# (MW, Stokes radius, s20,w, partial specific volume, sources). Usual standards
+# first, then the rest, each group by MW. Any other name and MW can be typed.
+try:
+    _TABLE = load_standards()
+except OSError:
+    _TABLE = []
+_TABLE.sort(key=lambda s: (not s.usual, -s.mw_da))
+PRESETS = [(s.name, s.mw_kDa) for s in _TABLE] or [
+    ("Thyroglobulin", 669.0), ("Apoferritin", 443.0), ("beta-Amylase", 200.0),
+    ("yADH", 150.0), ("Conalbumin", 75.0), ("RNase A", 13.7)]
+# "Auto-assign": the Dec 2026 Superose 6 six-protein mix, MW from the table
+_AUTO_NAMES = ["Thyroglobulin", "Apoferritin", "beta-Amylase", "yADH", "Conalbumin", "RNase A"]
+AUTO_KIT = [(n, dict(PRESETS)[n]) for n in _AUTO_NAMES if n in dict(PRESETS)]
 NONE = "—"
 COLS = ["Use", "Ve (ml)", "Standard", "MW (kDa)", "Kav", "Error %"]
 
@@ -47,7 +54,8 @@ class CalibrationTab(QWidget):
         self.vt.setToolTip("Total volume: the column's bed volume, or a small-molecule (acetone) peak")
         self.std_run = QComboBox()
         auto = QPushButton("Auto-assign")
-        auto.setToolTip("Assign the six Dec 2026 standards to the peaks before Vt, largest first")
+        auto.setToolTip("Assign the six-protein mix (thyroglobulin, apoferritin, beta-amylase, yADH, "
+                        "conalbumin, RNase A) to the peaks before Vt, largest first")
         auto.clicked.connect(self.auto_assign)
         save = QPushButton("Save…")
         save.clicked.connect(self.save)
