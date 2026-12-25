@@ -88,11 +88,20 @@ class ChromatogramPlot(pg.PlotWidget):
         rows = ws.peak_rows()
         finite = y[np.isfinite(y)]
         top = float(finite.max()) if finite.size else 1.0
-        # fraction marks: short ticks along the bottom
+        # AsLS on: the trace before the baseline was removed, and the baseline, faint
+        if ws.settings.baseline == "asls" and not e.scale_to_max:
+            raw = e.result.smoothed + e.result.baseline
+            self.plot(x, raw, pen=pg.mkPen(theme.RAW_COLOUR, width=1), connect="finite", name="Before baseline")
+            self.plot(x, e.result.baseline, pen=pg.mkPen(theme.RAW_COLOUR, width=1, style=Qt.DotLine),
+                      connect="finite", name="Baseline")
+        # fraction marks: short ticks along the bottom, where each tube starts at the UV cell
+        # (mark volume minus the delay to the collector)
         fm = e.run.frac_mark_index
         if len(fm):
             h = 0.04 * top
-            xs = np.repeat(x[fm], 2)
+            v = e.run.volume[fm] - ws.fractions.delay_ml
+            xm = ws.calibration.kav(v) if (axis == "kav" and ws.calibration is not None) else v
+            xs = np.repeat(xm, 2)
             ys = np.tile([0.0, h], len(fm))
             self.plot(xs, ys, pen=pg.mkPen(theme.FRACTION_COLOUR, width=1), connect="pairs", name="Fractions")
         # peak markers and numbers

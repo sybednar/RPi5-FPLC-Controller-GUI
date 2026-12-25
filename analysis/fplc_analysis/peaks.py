@@ -37,6 +37,7 @@ class Settings:
     min_height: float | None = None  # AU above the processed baseline, optional
     min_distance_ml: float = 0.1   # ml between peak apexes
     max_bound_fwhm: float = 4.0    # how far (in FWHM) to look for a peak's start/end
+    delay_ml: float = 0.212        # UV cell -> fraction collector, for each peak's fraction number
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -113,6 +114,20 @@ def _bounds(y: np.ndarray, apexes: np.ndarray, fwhm_pts: np.ndarray, lo: int, hi
     return out
 
 
+def _flat_top(run: Run, i0: int, i1: int, min_repeats: int = 10) -> bool:
+    """True when the raw detector reading at the peak's maximum repeats exactly
+    many times: the signal hit a hard limit (ADC or monitor output) and the
+    true top, and its elution volume, are lost. Real peak tops in FPLC_GUI
+    runs never repeat their maximum reading like this."""
+    if run.data is None or "Chan1 (volt)" not in run.data.columns:
+        return False
+    raw = run.data["Chan1 (volt)"].to_numpy(dtype=float)[i0:i1 + 1]
+    raw = raw[np.isfinite(raw)]
+    if raw.size == 0:
+        return False
+    return int(np.sum(raw == raw.max())) >= min_repeats
+
+
 def peak_table(run: Run, y: np.ndarray, settings: Settings | None = None) -> tuple[pd.DataFrame, np.ndarray]:
     """Find peaks in the processed trace `y` and describe each one."""
     s = settings or Settings()
@@ -139,10 +154,11 @@ def peak_table(run: Run, y: np.ndarray, settings: Settings | None = None) -> tup
             fwhm_ml = float(np.interp(a + wr[j], np.arange(len(v)), v) - np.interp(a + wl[j], np.arange(len(v)), v))
             rows.append(dict(Ve_ml=float(v[a + p]), height_AU=float(seg[p]), prominence_AU=float(prom[j]),
                              fwhm_ml=fwhm_ml, start_ml=float(xs[0]), end_ml=float(xs[-1]),
-                             area_AU_ml=area, fraction=run.fraction_at(a + p)))
+                             area_AU_ml=area, fraction=run.fraction_at(a + p, s.delay_ml),
+                             flat_top=_flat_top(run, a + L, a + R)))
             all_idx.append(a + p)
     table = pd.DataFrame(rows, columns=["Ve_ml", "height_AU", "prominence_AU", "fwhm_ml",
-                                        "start_ml", "end_ml", "area_AU_ml", "fraction"])
+                                        "start_ml", "end_ml", "area_AU_ml", "fraction", "flat_top"])
     table.insert(0, "peak", np.arange(1, len(table) + 1))
     return table, np.array(all_idx, dtype=int)
 

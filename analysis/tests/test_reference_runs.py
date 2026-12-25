@@ -54,8 +54,8 @@ def test_prominence_finds_the_six_standards():
     assert len(protein) == 6
     expected = [12.963, 14.53, 15.541, 16.161, 17.143, 19.45]
     assert protein["Ve_ml"].to_numpy() == pytest.approx(expected, abs=0.04)
-    # fraction 26 collects 12.5-13.0 ml (0.5 ml fractions)
-    assert protein["fraction"].iloc[0] == 26
+    # apex 12.963 ml reaches the collector 0.212 ml later (13.175 ml): fraction 27 (13.0-13.5 ml)
+    assert protein["fraction"].iloc[0] == 27
 
 
 def test_void_volume_from_blue_dextran():

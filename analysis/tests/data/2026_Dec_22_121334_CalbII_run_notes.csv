@@ -1,0 +1,10 @@
+Field,Value
+Sample,CalbII
+Buffer_A,"20mM Hepes pH7.5, 100mM NaCl"
+Buffer_B,
+Other_Notes,"Thryoglobulin 3mg/ml
+Beta-Amylase 3mg/ml
+Carbonic Anhydrase 3 mg/ml"
+
+Run_Method,"Run Method:
+Step 1: Step Number: Step 1, System Valve: INJECT, Flowrate (ml/min): 0.5, Run Volume (ml): 40.0, Pump Mode: Isocratic, PumpB Gradient: {'Min': 0.0, 'Max': 0.0}, Frac Collect: ON, Monitor: UV_ON, Diverter: OFF, End Action: Stop, Column Type: Superose-6, UV Monitor Type: Pharmacia UV MII, AUFS: 0.2, Fraction Volume (ml): 0.5"

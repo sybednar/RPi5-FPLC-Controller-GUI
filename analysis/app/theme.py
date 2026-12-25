@@ -16,6 +16,7 @@ PUMPB_COLOUR = "#FF5555"
 MARKER_COLOUR = "#FFFFFF"
 GUIDE_COLOUR = "#9A9A9A"      # V0 / Vt lines
 SELECT_COLOUR = "#FFD700"
+RAW_COLOUR = "#7A7A7A"        # trace before baseline removal, and the baseline
 
 STYLE = f"""
 QWidget {{ font-size: {BASE_FONT_PT}pt; }}

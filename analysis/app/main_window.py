@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
@@ -12,12 +12,13 @@ from fplc_analysis import __version__ as CORE_VERSION
 
 from . import export, theme
 from .calibration_tab import CalibrationTab
+from .fractions_tab import FractionsTab
 from .model import Workspace
 from .peaks_tab import PeaksTab
 from .plot import ChromatogramPlot
 from .runs_tab import RunsTab
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 
 class MainWindow(QMainWindow):
@@ -54,9 +55,11 @@ class MainWindow(QMainWindow):
         self.runs_tab = RunsTab(self.ws)
         self.peaks_tab = PeaksTab(self.ws.settings)
         self.cal_tab = CalibrationTab(self.ws, self.store)
+        self.frac_tab = FractionsTab(self.ws, self.store)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.runs_tab, "Runs")
         self.tabs.addTab(self.peaks_tab, "Peaks")
+        self.tabs.addTab(self.frac_tab, "Fractions")
         self.tabs.addTab(self.cal_tab, "Calibration")
 
         split = QSplitter(Qt.Vertical)
@@ -84,6 +87,10 @@ class MainWindow(QMainWindow):
         self.peaks_tab.settings_changed.connect(self.reprocess)
         self.peaks_tab.peak_selected.connect(self.select_peak)
         self.cal_tab.calibration_changed.connect(self.after_calibration_changed)
+        self.runs_tab.role_changed.connect(self.after_roles_changed)
+        self.peaks_tab.s_edited.connect(self.set_s_value)
+        self.frac_tab.settings_changed.connect(self.reprocess)
+        self.frac_tab.protein_changed.connect(self.update_peaks)
 
         last_cal = self.store.value("calibration_file", "")
         if last_cal and os.path.exists(str(last_cal)):
@@ -130,6 +137,21 @@ class MainWindow(QMainWindow):
         self.update_peaks()
         self.redraw()
 
+    def after_roles_changed(self) -> None:
+        self.cal_tab.refresh_runs()
+
+    def set_s_value(self, ve: float, value) -> None:
+        e = self.ws.active_entry()
+        if e is None:
+            return
+        key = round(ve, 2)
+        if value is None:
+            e.s_values.pop(key, None)
+        else:
+            e.s_values[key] = float(value)
+        # rebuild after the edit that sent this has finished
+        QTimer.singleShot(0, self.update_peaks)
+
     def after_display_changed(self) -> None:
         """Show / scale / colour / active changed in the runs table (no rebuild
         of that table here: the widget that sent the change is still in use)."""
@@ -153,6 +175,8 @@ class MainWindow(QMainWindow):
 
     def update_peaks(self) -> None:
         e = self.ws.active_entry()
+        self.frac_tab.refresh()
+        self.update_warnings()
         if e is None:
             self.peaks_tab.show_peaks([], "Open a run to find its peaks.")
             return
@@ -161,9 +185,31 @@ class MainWindow(QMainWindow):
             return
         rows = self.ws.peak_rows()
         status = f"{e.label}: {len(rows)} peaks"
-        if self.ws.calibration is not None and self.ws.calibration.slope is not None:
+        if self.ws.calibration is not None and self.ws.calibration.fitted:
             status += f"\nMW from: {self.ws.calibration.column}"
+            if self.ws.calibration.rs_coeffs is not None:
+                status += "\nType S values in the S column for Siegel–Monty masses."
         self.peaks_tab.show_peaks(rows, status)
+
+    def update_warnings(self) -> None:
+        cal = self.ws.calibration
+        if cal is None:
+            text, tip = "Calibration: none", ""
+        else:
+            fitted = f"R² {cal.r_squared:.3f}" if cal.fitted else "not fitted"
+            source = os.path.basename(self.ws.calibration_path) or "unsaved"
+            text = f"{cal.column} · {fitted}" + ("" if self.ws.calibration_path else " · unsaved")
+            tip = (f"Calibration: {cal.column}\nV0 {cal.V0_ml:.3f} ml, Vt {cal.Vt_ml:.2f} ml\n"
+                   f"{fitted}\nFile: {source}")
+        warn = self.ws.warnings()
+        if warn:
+            text = "⚠ " + warn[0] + (f" (+{len(warn) - 1})" if len(warn) > 1 else "")
+            tip = "\n".join(warn) + ("\n\n" + tip if tip else "")
+            self.cal_label.setStyleSheet("color: #FFB347;")
+        else:
+            self.cal_label.setStyleSheet("color: #BBBBBB;")
+        self.cal_label.setText(text)
+        self.cal_label.setToolTip(tip)
 
     def select_peak(self, row: int) -> None:
         self.selected_peak = row if row >= 0 else None
@@ -173,16 +219,8 @@ class MainWindow(QMainWindow):
         cal = self.ws.calibration
         kav_item = self.axis.model().item(1)
         kav_item.setEnabled(cal is not None)
-        if cal is None:
-            if self.axis.currentIndex() == 1:
-                self.axis.setCurrentIndex(0)
-            self.cal_label.setText("Calibration: none")
-        else:
-            fitted = f"R² {cal.r_squared:.3f}" if cal.slope is not None else "not fitted"
-            source = os.path.basename(self.ws.calibration_path) or "unsaved"
-            self.cal_label.setText(f"{cal.column} · {fitted}" + ("" if self.ws.calibration_path else " · unsaved"))
-            self.cal_label.setToolTip(f"Calibration: {cal.column}\nV0 {cal.V0_ml:.3f} ml, Vt {cal.Vt_ml:.2f} ml\n"
-                                      f"{fitted}\nFile: {source}")
+        if cal is None and self.axis.currentIndex() == 1:
+            self.axis.setCurrentIndex(0)
         self.update_peaks()
         self.redraw(keep_view=self.axis.currentIndex() == 0)
 

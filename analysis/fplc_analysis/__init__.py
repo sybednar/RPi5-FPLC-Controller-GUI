@@ -7,13 +7,15 @@ No screen code here, so it runs on the GUI Pi, a laptop or a test server alike.
     result = analyse(run, Settings(min_prominence=0.003))
     print(result.peaks)
 """
-from .calibration import ColumnCalibration, Standard, match_standards, void_volume
+from .calibration import ColumnCalibration, Standard, match_standards, run_date, void_volume
+from .fractions import FractionSettings, baseline_offset, fraction_table, peak_amounts
 from .io import Run, load_run, read_run_notes
 from .peaks import Result, Settings, analyse, process
 from .standards import ProteinStandard, frictional_ratio, load_standards, siegel_monty_mass
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["Run", "load_run", "read_run_notes", "Settings", "Result", "analyse", "process",
-           "ColumnCalibration", "Standard", "match_standards", "void_volume",
+           "ColumnCalibration", "Standard", "match_standards", "void_volume", "run_date",
+           "FractionSettings", "fraction_table", "peak_amounts", "baseline_offset",
            "ProteinStandard", "load_standards", "siegel_monty_mass", "frictional_ratio", "__version__"]

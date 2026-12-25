@@ -59,11 +59,14 @@ class Run:
             raise ValueError(f"{self.path}: eluate volume does not increase")
         return (len(v) - 1) / span
 
-    def fraction_at(self, index: int) -> int | None:
-        """Fraction number (1, 2, ...) collecting the row `index`, or None."""
-        if len(self.frac_mark_index) == 0:
+    def fraction_at(self, index: int, delay_ml: float = 0.0) -> int | None:
+        """Fraction number (1, 2, ...) whose tube receives the liquid that passed
+        the detector at row `index`. That liquid reaches the collector delay_ml
+        later, so it lands in the tube that was in place at volume + delay."""
+        if len(self.frac_mark_index) == 0 or not np.isfinite(self.volume[index]):
             return None
-        n = int(np.searchsorted(self.frac_mark_index, index, side="right"))
+        marks = self.volume[self.frac_mark_index]
+        n = int(np.searchsorted(marks, self.volume[index] + delay_ml, side="right"))
         return n if n > 0 else None
 
 
@@ -93,6 +96,23 @@ def read_run_notes(csv_path: str) -> dict:
     return notes
 
 
+def _drop_double_marks(idx: np.ndarray, volume: np.ndarray, fraction: float = 0.2) -> np.ndarray:
+    """Drop a fraction mark that follows the previous one by less than 20 % of the
+    usual fraction size: the same tube change logged twice (seen in some runs,
+    two marks a few µl apart). The first mark of each pair is kept."""
+    if len(idx) < 3:
+        return idx
+    v = volume[idx]
+    spacing = np.nanmedian(np.diff(v))
+    if not np.isfinite(spacing) or spacing <= 0:
+        return idx
+    keep = [0]
+    for i in range(1, len(idx)):
+        if v[i] - v[keep[-1]] >= fraction * spacing:
+            keep.append(i)
+    return idx[keep]
+
+
 def load_run(csv_path: str, use_voltage: bool = True) -> Run:
     """Load an FPLC_GUI run CSV (and its run notes, if present)."""
     df = pd.read_csv(csv_path)
@@ -114,6 +134,7 @@ def load_run(csv_path: str, use_voltage: bool = True) -> Run:
         raise ValueError(f"{csv_path}: no absorbance or voltage column")
 
     frac = np.flatnonzero(df[COL_FRAC].to_numpy() == 1.0) if COL_FRAC in df.columns else np.array([], int)
+    frac = _drop_double_marks(frac, volume)
     pumpB = df[COL_PUMPB].to_numpy(dtype=float) if COL_PUMPB in df.columns else None
 
     return Run(path=csv_path, volume=volume, au=au, au_source=source,

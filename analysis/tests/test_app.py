@@ -8,6 +8,7 @@ import csv
 import os
 import sys
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -48,12 +49,18 @@ def window(app, tmp_path):
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+def set_role(w, name, role):
+    from app.runs_tab import ROLE_LABELS
+    row = [e.label for e in w.ws.runs].index(name)
+    combo = w.runs_tab.table.cellWidget(row, 3)
+    combo.setCurrentIndex([k for k, _ in ROLE_LABELS].index(role))
+
+
 def build_calibration(w, app):
+    set_role(w, "2026_Dec_20_122409_BluDex", "void")       # already guessed from the name
+    set_role(w, "2026_Dec_19_132321_Calb", "standards")
+    app.processEvents()
     c = w.cal_tab
-    c.v0_run.setCurrentIndex(c.v0_run.findText("2026_Dec_20_122409_BluDex"))
-    c._v0_run_chosen()
-    c.std_run.setCurrentIndex(c.std_run.findText("2026_Dec_19_132321_Calb"))
-    c.rebuild_rows(from_run=True)
     c.auto_assign()
     app.processEvents()
     return c
@@ -75,7 +82,7 @@ def test_calibration_built_in_window(window, app):
     from fplc_analysis import ColumnCalibration, Standard, load_standards
     mw = {s.name: s.mw_kDa for s in load_standards()}
     ref = ColumnCalibration("ref", cal.V0_ml, 24.0,
-                            [Standard(s.name, mw[s.name], s.Ve_ml) for s in cal.standards]).fit()
+                            [Standard(s.name, mw[s.name], s.Ve_ml, V0_ml=s.V0_ml) for s in cal.standards]).fit()
     assert cal.slope == pytest.approx(ref.slope) and cal.r_squared == pytest.approx(ref.r_squared)
     assert cal.r_squared > 0.96
     # MW now shown in the peak table
@@ -133,3 +140,104 @@ def test_save_results(window, app, tmp_path):
         peaks.append(r)
     assert len(peaks) == 7
     assert any(r[:1] == ["R squared"] for r in rows)
+
+
+# ---- 0.2: several standards runs, fit types, Rs, S, fractions ---------------
+STANDARDS_2 = os.path.join(DATA, "2026_Dec_22_121334_CalbII.csv")
+BLUE_DEXTRAN_2 = os.path.join(DATA, "2026_Dec_22_151658_BluDexII.csv")
+
+
+def assign(c, run, ve, name):
+    i = next(i for i, r in enumerate(c.rows) if r["run"] == run and abs(r["Ve"] - ve) < 0.05)
+    c.table.cellWidget(i, 3).setCurrentText(name)
+
+
+def test_roles_guess_void_from_name(window):
+    roles = {e.label: e.role for e in window.ws.runs}
+    assert roles["2026_Dec_20_122409_BluDex"] == "void"
+    assert roles["2026_Dec_19_132321_Calb"] == ""
+
+
+def test_two_days_of_standards(window, app):
+    window.open_runs([STANDARDS_2, BLUE_DEXTRAN_2])
+    build_calibration(window, app)                        # Dec 19 mix: auto-assigned
+    set_role(window, "2026_Dec_22_121334_CalbII", "standards")
+    app.processEvents()
+    c = window.cal_tab
+    run2 = "2026_Dec_22_121334_CalbII"
+    # Dec 22 standards use the Dec 22 Blue Dextran; Dec 19 has none that day, so the mean
+    v0_2 = {r["run"]: r["V0"] for r in c.rows}
+    bd2 = next(e for e in window.ws.runs if e.label == "2026_Dec_22_151658_BluDexII")
+    assert v0_2[run2] == pytest.approx(float(bd2.result.peaks["Ve_ml"].iloc[0]))
+    for ve, name in ((12.82, "Thyroglobulin"), (15.497, "beta-Amylase"), (18.208, "Carbonic anhydrase")):
+        assign(c, run2, ve, name)
+    app.processEvents(); app.processEvents()
+    cal = window.ws.calibration
+    g = cal.grouped()
+    assert len(g) == 7 and int(g.loc[g["standard"] == "Thyroglobulin", "n"].iloc[0]) == 2
+    assert cal.fit_type == "linear" and cal.r_squared > 0.95
+    lin_r2 = cal.r_squared
+    c.fit_type.setCurrentIndex(1)                        # 2nd order
+    app.processEvents()
+    assert window.ws.calibration.fit_type == "quadratic"
+    assert window.ws.calibration.r_squared >= lin_r2
+    assert window.ws.calibration.rs_coeffs is not None   # Rs fit on by default
+    assert set(window.ws.calibration.conditions["standards_runs"]) == {"2026_Dec_19_132321_Calb", run2}
+
+
+def test_rs_and_siegel_monty(window, app):
+    build_calibration(window, app)
+    rows = window.ws.peak_rows()
+    r = rows[1]
+    assert np.isfinite(r["Rs_nm"]) and r["in_range"]
+    window.set_s_value(r["Ve_ml"], 7.4)
+    app.processEvents()
+    r = window.ws.peak_rows()[1]
+    assert r["S"] == 7.4 and r["M_SM_kDa"] > 50 and 1.0 < r["f_fmin"] < 3.0
+    # the peak past Vt gets no MW or Rs, and says so
+    last = window.ws.peak_rows()[-1]
+    assert np.isnan(last["MW_kDa"]) and "outside calibration" in last["note"]
+
+
+def test_fractions_tab(window, app):
+    f = window.frac_tab
+    assert f.table.rowCount() > 20
+    assert f.table.item(0, 4).text() == ""                # no E yet, no mg/ml
+    f.e.setValue(1.0)
+    app.processEvents()
+    assert window.ws.active_entry().abs_01pct == 1.0
+    assert float(f.table.item(0, 4).text()) == pytest.approx(
+        float(window.ws.fraction_rows()["mg_ml"].iloc[0]), abs=0.001)
+    assert "µg" in f.summary.text()
+    peak_ug = window.ws.peak_rows()[0]["ug"]
+    assert peak_ug > 0
+    # delay change shifts the tubes and is remembered
+    start = float(window.ws.fraction_rows()["start_ml"].iloc[1])
+    f.delay.setValue(0.5)
+    app.processEvents()
+    assert float(window.ws.fraction_rows()["start_ml"].iloc[1]) == pytest.approx(start - 0.288, abs=1e-6)
+    assert float(window.store.value("fractions/delay_ml")) == 0.5
+
+
+def test_flow_mismatch_warning(window, app):
+    build_calibration(window, app)
+    window.ws.calibration.conditions["flow_ml_min"] = 0.75
+    window.update_warnings()
+    assert window.cal_label.text().startswith("⚠")
+
+
+def test_asls_draws_baseline(window, app):
+    window.peaks_tab.baseline.setChecked(True)
+    window.reprocess()
+    app.processEvents()
+    names = [it.name() for it in window.plot.plotItem.listDataItems()]
+    assert "Baseline" in names
+
+
+def test_old_calibration_file_loads(window, app):
+    path = os.path.join(os.path.dirname(HERE), "columns", "superose6_increase_10-300_2026-12.json")
+    window.cal_tab.load(path)
+    app.processEvents()
+    cal = window.ws.calibration
+    assert cal.fitted and cal.kav_min is not None
+    assert window.peaks_tab.table.rowCount() == 7

@@ -15,16 +15,41 @@ can be resized or maximised.
 - **Runs tab**: add any number of runs and overlay them. Tick *Show* to hide or
   show a run, pick the *Active* run (the one whose peaks are found and saved),
   tick *Scale* to divide a run by its own maximum (compare shapes), tap the
-  colour to change it.
+  colour to change it. *Calibration role* marks a run as **Void** (Blue
+  Dextran; set automatically when the sample name contains "BluDex", "blue" or
+  "dextran") or **Standards**.
 - **Peaks tab**: smoothing window (ml), minimum prominence (AU), minimum spacing
   (ml) and an optional AsLS baseline; the plot and peak table update about
-  0.3 s after a change. Tap a row to mark that peak on the plot.
-- **Calibration tab**: choose the Blue Dextran run (V0 is taken from its main
-  peak and can be edited), enter Vt, choose the standards run, then
-  *Auto-assign* the six Dec 2026 standards or pick each peak's standard from
-  the list (or type a name and MW). The fit, R² and the error of each standard
-  update as you go. *Save…* writes the calibration as JSON (default folder
-  `columns/`); the last calibration used is loaded again at start-up.
+  0.3 s after a change. Tap a row to mark that peak on the plot. With a
+  calibration the table shows Kav, MW and Stokes radius (Rs); both are left
+  blank ("—") outside the range of the standards rather than extrapolated. Tap
+  the **S** cell twice and type the peak's sedimentation coefficient (s20,w,
+  from a gradient) to get its native mass (Siegel–Monty) and frictional ratio
+  f/fmin. **µg** appears once E is set in the Fractions tab. *Note* flags a flat
+  top (signal clipped at a limit) and peaks outside the calibration. Scroll
+  sideways for the rest of the columns.
+- **Fractions tab**: one row per tube of the active run: start and end volume
+  (already shifted back by the 0.212 ml delay from the UV cell to the
+  collector), mean A280, and mg/ml and µg once **E** (A280 of 1 mg/ml, 1 cm;
+  "Abs 0.1 %") is entered for that run. mg/ml = A280 / (response factor × E ×
+  path). Delay, path (0.5 cm) and the UV-M II response factor (0.76, from five
+  BSA runs) are remembered; enter the amount *Loaded* to see the recovery.
+  Tubes that hold a peak top are shown in cyan.
+- **Calibration tab**: lists every peak of every **Standards** run. Each
+  standards run uses V0 from the **Void** run of the same day, or the mean of
+  all void runs if there is none that day; V0 is typed in only when no void run
+  is open. Enter Vt (bed volume), then *Auto-assign* (the six-protein mix only)
+  or pick each peak's standard from the list (or type a name, and tap the MW
+  cell to type its MW). A standard measured in several runs is averaged.
+  Choose *Straight line* or *2nd order* for log10 MW against Kav, and an Rs fit
+  (*linear* in Kav, or *Ackers*: Rs against erfc⁻¹(Kav)). The fit, R², the
+  error of each standard and the MW range covered update as you go. *Save…*
+  writes the calibration as JSON (default folder `columns/`), with the
+  conditions of the standards runs (column, flow, AUFS, buffer); the last
+  calibration used is loaded again at start-up, and 0.1 files still load.
+- **Warnings** replace the calibration name at the top right (in orange; tap or
+  hover for all of them) when the active run was made on another column type
+  or at another flow rate than the calibration, or has a clipped peak.
 - **x-axis**: elution volume or Kav (needs a calibration). *MW labels* writes
   each peak's estimated MW on the plot. V0 and Vt are drawn as dashed lines.
 - **Save results…**: writes `<run>_processed.csv` (run details, run notes, all
@@ -69,9 +94,23 @@ python3 -m app                 # or: python3 -m app path/to/run.csv ...
 - **Describes each peak**: elution volume (apex), height, prominence, width at
   half prominence, start and end, area above a straight line drawn between start and
   end, and the fraction that collected the apex.
-- **Calibrates SEC columns**: V0 from a Blue Dextran run, Vt from the bed volume,
-  Kav = (Ve − V0)/(Vt − V0), and a least-squares fit of log10(MW) against Kav.
-  Calibrations are saved as JSON, one file per column, in `columns/`.
+- **Calibrates SEC columns**: V0 from Blue Dextran runs (each standards run
+  with its own day's V0), Vt from the bed volume, Kav = (Ve − V0)/(Vt − V0),
+  and a least-squares fit of log10(MW) against Kav (straight line or 2nd
+  order) through the mean Kav of each standard. MW is given only inside the
+  Kav range of the standards. Optional Stokes-radius fit, linear in Kav or
+  after Ackers (Rs against erfc⁻¹(Kav)). Calibrations are saved as JSON, one
+  file per column, in `columns/`.
+- **Works out amounts**: per tube and per peak, from A280, the flow cell's
+  path length and response factor and the protein's E; the trace level before
+  the first peak is subtracted first (not needed with AsLS on).
+- **Native mass from Rs and S** (Siegel & Monty 1966): M = 6πηN·Rs·S / (1 − v̄ρ),
+  with water at 20 °C and v̄ 0.73 ml/g, and f/fmin = Rs / Rmin with
+  Rmin = 0.066·M^(1/3) nm.
+- **Flags flat tops**: the same raw maximum repeated ten or more times, as when
+  the monitor output or the converter saturates.
+- **Drops doubled fraction marks**: a mark closer than 20 % of the usual
+  spacing to the one before is ignored.
 
 Width and area are approximate for peaks that overlap without returning to
 baseline (β-amylase and yADH, for example): there the width is measured on the
@@ -147,6 +186,16 @@ this program appear in a publication.
    [Erickson 2009](https://doi.org/10.1007/s12575-009-9008-x), eq. 7.1a), with
    frictional ratio Rs/Rmin, Rmin = 0.066 M^(1/3) nm (Erickson 2009).
    `fplc_analysis.siegel_monty_mass` and `frictional_ratio`.
+8. **Stokes radius from elution.** Rs of the standards fitted against Kav
+   (linear), or against erfc⁻¹(Kav) as proposed by
+   [Ackers 1967](https://doi.org/10.1016/s0021-9258%2818%2995955-7); Rs is not
+   given outside the Kav range of the standards.
+9. **Protein amounts.** Beer–Lambert law: concentration (mg/ml) =
+   A280 / (E × path), where E is the absorbance of 1 mg/ml in 1 cm, with the
+   detector's reading divided by its response factor (UV-M II against a
+   spectrophotometer: 0.76, measured with BSA). Mass is the area under the
+   trace (AU·ml) divided by the same factor. Tube boundaries are the fraction
+   marks moved back by the delay volume between the flow cell and the collector.
 
 **Software:** NumPy ([Harris et al. 2020](https://doi.org/10.1038/s41586-020-2649-2)),
 pandas ([McKinney 2010](https://doi.org/10.25080/Majora-92bf1922-00a)), SciPy and
@@ -188,6 +237,9 @@ The tests use two reference runs on a Superose 6 Increase 10/300 GL column
 - `2026_Dec_19_132321_Calb` — thyroglobulin, apoferritin, β-amylase, yeast ADH,
   conalbumin, RNase A
 - `2026_Dec_20_122409_BluDex` — Blue Dextran 2000 (void volume)
+- `2026_Dec_22_121334_CalbII` — thyroglobulin, β-amylase, carbonic anhydrase
+- `2026_Dec_22_151658_BluDexII` — Blue Dextran 2000, same day
+- `2026_Dec_22_134629_ACETONE` — 2 % acetone (total liquid volume)
 
 `test_reference_runs.py` checks that the old GUI Peak_ID settings still reproduce the 17 peaks it
 reported for the standards run, that the new settings find exactly the six
@@ -196,3 +248,18 @@ round-trip, and that a step-change gap does not break peak detection.
 `test_app.py` opens the window without a screen (Qt offscreen; skipped if
 PySide6 or pyqtgraph is missing), builds the same calibration through the
 Calibration tab, reloads it, reprocesses with new settings and saves results.
+It also combines the Dec 19 and Dec 22 standards (each with its own day's V0),
+switches to the 2nd-order and Rs fits, types in an S value, fills the fraction
+table with E set, checks the flow-rate warning and the AsLS baseline display,
+and loads a 0.1 calibration file.
+
+## Version notes
+
+- **0.2.0** (Dec 2026): calibration from several standards runs, run roles,
+  2nd-order fit, MW limited to the standards' range, Stokes-radius fit,
+  Siegel–Monty mass and f/fmin from typed-in S values, Fractions tab with mg/ml
+  and µg per tube and per peak, delay-corrected tube volumes, flat-top flag,
+  doubled fraction marks dropped, AsLS baseline drawn, calibration conditions
+  stored and checked against each run.
+- **0.1.0** (Dec 2026): first window: overlays, peak table, single-run
+  calibration, export.
