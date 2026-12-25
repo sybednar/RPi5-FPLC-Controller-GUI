@@ -103,7 +103,10 @@ class ChromatogramPlot(pg.PlotWidget):
             xm = ws.calibration.kav(v) if (axis == "kav" and ws.calibration is not None) else v
             xs = np.repeat(xm, 2)
             ys = np.tile([0.0, h], len(fm))
-            self.plot(xs, ys, pen=pg.mkPen(theme.FRACTION_COLOUR, width=1), connect="pairs", name="Fractions")
+            # a plain curve item: the plot's downsampling would break up the pairs and slant the ticks
+            ticks = pg.PlotCurveItem(xs, ys, pen=pg.mkPen(theme.FRACTION_COLOUR, width=1), connect="pairs")
+            self.addItem(ticks)
+            self.legend.addItem(ticks, "Fractions")
         # peak markers and numbers
         if len(idx):
             self.plot(x[idx], y[idx], pen=None, symbol="t", symbolSize=9,

@@ -158,18 +158,20 @@ class CalibrationTab(QWidget):
         return voids.get(d, voids.get("", self.v0.value()))
 
     def refresh_runs(self) -> None:
-        """Called when runs are added or removed, roles change or peaks are reprocessed."""
+        """Called when runs are added or removed, roles change or peaks are reprocessed.
+        A calibration loaded from a file stays as it was (its own V0 too) until a
+        run is marked as Standards in the Runs tab."""
         voids = self._void_v0()
-        self._building = True
-        if "" in voids:
-            self.v0.setValue(voids[""])
-            self.v0.setEnabled(False)
-        else:
-            self.v0.setEnabled(True)
-        self._building = False
         if self.ws.runs_with_role("standards"):
             self.source = "runs"
         if self.source == "runs":
+            self._building = True
+            if "" in voids:
+                self.v0.setValue(voids[""])
+                self.v0.setEnabled(False)
+            else:
+                self.v0.setEnabled(True)
+            self._building = False
             self._rows_from_runs(voids)
         self._fill_table()
         self.refit()
@@ -204,7 +206,7 @@ class CalibrationTab(QWidget):
             holder = QWidget(); hl = QHBoxLayout(holder); hl.setContentsMargins(0, 0, 0, 0)
             hl.setAlignment(Qt.AlignCenter); hl.addWidget(use)
             self.table.setCellWidget(r, 0, holder)
-            run = QTableWidgetItem(_short(row["run"]) if row["run"] else "file")
+            run = QTableWidgetItem(_short(row["run"]) if row["run"] else "saved file")
             run.setToolTip(f"{row['run']}\nV0 {row['V0']:.3f} ml" if row["run"] else "from the loaded file")
             run.setFlags(Qt.ItemIsEnabled)
             self.table.setItem(r, 1, run)
@@ -366,6 +368,9 @@ class CalibrationTab(QWidget):
                  f"{10 ** np.polyval(cal.coeffs, cal.kav_min) / 1000:.0f} kDa (Kav {cal.kav_min:.2f}–{cal.kav_max:.2f})"]
         if cal.rs_coeffs is not None:
             lines.append(f"Rs fit R² = {cal.rs_r_squared:.3f}" if cal.rs_r_squared is not None else "Rs fit")
+        if self.source == "file":
+            lines.append("Showing the saved file. To build a new one, set runs to "
+                         "Void / Standards in the Runs tab.")
         self.info.setText("\n".join(lines))
         self.ws.calibration = cal
         self.ws.calibration_path = ""
@@ -416,7 +421,7 @@ class CalibrationTab(QWidget):
         self.name.setText(cal.column)
         self.name.setCursorPosition(0)
         self.v0.setValue(cal.V0_ml)
-        self.v0.setEnabled(not self.ws.runs_with_role("void"))
+        self.v0.setEnabled(True)
         self.vt.setValue(cal.Vt_ml)
         self.fit_type.setCurrentIndex([k for k, _ in FIT_LABELS].index(cal.fit_type)
                                       if cal.fit_type in dict(FIT_LABELS) else 0)

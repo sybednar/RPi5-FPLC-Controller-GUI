@@ -241,3 +241,34 @@ def test_old_calibration_file_loads(window, app):
     cal = window.ws.calibration
     assert cal.fitted and cal.kav_min is not None
     assert window.peaks_tab.table.rowCount() == 7
+
+
+def test_loaded_file_keeps_its_v0_until_standards_chosen(app, tmp_path):
+    """A saved calibration opened at start-up is not changed by opening a void run;
+    marking a run as Standards switches the tab to a new calibration from the runs."""
+    path = os.path.join(os.path.dirname(HERE), "columns", "superose6_increase_10-300_2026-12.json")
+    store = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    store.setValue("calibration_file", path)
+    w = MainWindow(store)
+    saved = w.ws.calibration
+    v0_file, r2_file = saved.V0_ml, saved.r_squared
+    w.open_runs([STANDARDS, BLUE_DEXTRAN_2])            # a void run from another day
+    app.processEvents()
+    assert w.cal_tab.source == "file"
+    assert w.ws.calibration.V0_ml == pytest.approx(v0_file)
+    assert w.ws.calibration.r_squared == pytest.approx(r2_file)
+    assert "Showing the saved file" in w.cal_tab.info.text()
+    set_role(w, "2026_Dec_19_132321_Calb", "standards")
+    app.processEvents()
+    assert w.cal_tab.source == "runs"
+    assert all(r["run"] == "2026_Dec_19_132321_Calb" for r in w.cal_tab.rows)
+    w.close()
+
+
+def test_fraction_ticks_are_vertical(window, app):
+    import pyqtgraph as pg
+    ticks = [it for it in window.plot.plotItem.items if isinstance(it, pg.PlotCurveItem)
+             and it.opts.get("connect") == "pairs"]
+    assert len(ticks) == 1
+    x, y = ticks[0].getData()
+    assert np.allclose(x[0::2], x[1::2])                # each tick starts and ends at the same volume
