@@ -63,6 +63,7 @@ class ChromatogramPlot(pg.PlotWidget):
             name = e.label + (" (scaled)" if e.scale_to_max else "")
             self.plot(x, y, pen=pg.mkPen(e.colour, width=width), name=name, connect="finite")
 
+        self._label_top = -np.inf
         if active is not None and active.visible and active.result is not None:
             self._draw_active(ws, active, axis, show_mw, selected_peak)
 
@@ -79,7 +80,8 @@ class ChromatogramPlot(pg.PlotWidget):
             self.plotItem.vb.enableAutoRange()
             self.plotItem.vb.autoRange(padding=0.03)   # now, so a later keep_view reads the real range
             (y0, y1) = self.plotItem.vb.viewRange()[1]
-            self.plotItem.vb.setYRange(y0, y1 + 0.25 * (y1 - y0), padding=0)   # room for peak labels
+            y1 = max(y1 + 0.25 * (y1 - y0), self._label_top + 0.05 * (y1 - y0))   # room for peak labels
+            self.plotItem.vb.setYRange(y0, y1, padding=0)
         self._sync_pumpB()
 
     def _draw_active(self, ws, e, axis, show_mw, selected_peak):
@@ -111,12 +113,30 @@ class ChromatogramPlot(pg.PlotWidget):
         if len(idx):
             self.plot(x[idx], y[idx], pen=None, symbol="t", symbolSize=9,
                       symbolBrush=theme.MARKER_COLOUR, symbolPen=None)
+            # labels of peaks close together are stacked one above the other, so they don't overlap
+            span = float(np.nanmax(x) - np.nanmin(x)) if np.isfinite(x).any() else 1.0
+            gap = (0.07 if show_mw else 0.025) * span
+            label_h = (0.13 if show_mw else 0.07) * top      # rough height of one label in AU
+            placed: list[tuple[float, float]] = []          # (x, bottom) of labels already drawn
             for n, (i, r) in enumerate(zip(idx, rows), start=1):
                 text = str(n)
                 if show_mw and np.isfinite(r.get("MW_kDa", np.nan)):
                     text += f"\n{r['MW_kDa']:.0f} kDa"
+                xi, yi = float(x[i]), float(y[i])
+                near = (np.abs(x - xi) < 0.4 * gap) & np.isfinite(y)
+                ly = max(yi, float(y[near].max())) if near.any() else yi   # clear a taller neighbour
+                moved = True
+                while moved:                                 # move up past any label it would hit
+                    moved = False
+                    for px, py in placed:
+                        if abs(xi - px) < gap and py - label_h < ly < py + label_h:
+                            ly, moved = py + label_h, True
+                placed.append((xi, ly))
+                self._label_top = max(self._label_top, ly + label_h)
                 lab = pg.TextItem(text, color=theme.MARKER_COLOUR, anchor=(0.5, 1.15))
-                lab.setPos(float(x[i]), float(y[i]))
+                if ly > yi:            # thin leader from the peak up to its raised label
+                    self.plot([xi, xi], [yi, ly], pen=pg.mkPen(theme.GUIDE_COLOUR, width=1, style=Qt.DotLine))
+                lab.setPos(xi, ly)
                 self.addItem(lab)
             if selected_peak is not None and 0 <= selected_peak < len(idx):
                 i = idx[selected_peak]
