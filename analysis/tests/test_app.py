@@ -258,6 +258,7 @@ def test_loaded_file_keeps_its_v0_until_standards_chosen(app, tmp_path):
     assert w.ws.calibration.V0_ml == pytest.approx(v0_file)
     assert w.ws.calibration.r_squared == pytest.approx(r2_file)
     assert "Showing the saved file" in w.cal_tab.info.text()
+    assert w.ws.calibration_path == path and "unsaved" not in w.cal_label.text()
     set_role(w, "2026_Dec_19_132321_Calb", "standards")
     app.processEvents()
     assert w.cal_tab.source == "runs"

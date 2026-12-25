@@ -164,6 +164,8 @@ class CalibrationTab(QWidget):
         voids = self._void_v0()
         if self.ws.runs_with_role("standards"):
             self.source = "runs"
+        elif self.source == "file":
+            return          # nothing of the saved calibration depends on the open runs
         if self.source == "runs":
             self._building = True
             if "" in voids:
