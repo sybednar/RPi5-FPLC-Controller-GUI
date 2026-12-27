@@ -67,9 +67,9 @@ cd ~/RPi5-FPLC-Controller-GUI/analysis
 /home/sybednar/FPLC_GUI/bin/python -m app
 ```
 
-For a menu or desktop icon, copy `install/fplc_analysis.desktop` to
-`~/.local/share/applications/` (menu) or `~/Desktop/`, after checking the paths
-in it.
+For desktop and menu icons (FPLC GUI and FPLC Analysis), run
+`bash ~/RPi5-FPLC-Controller-GUI/icons/install_icons.sh` (see `../icons/README.md`;
+check the paths in `install/fplc_analysis.desktop` first on another system).
 
 On a Mac or PC (Python 3.9 or newer):
 

@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
+Version=1.0
 Name=FPLC Analysis
 Comment=Peak analysis, overlays and SEC calibration for FPLC_GUI runs
 Path=/home/sybednar/RPi5-FPLC-Controller-GUI/analysis
 Exec=/home/sybednar/FPLC_GUI/bin/python -m app %F
-Icon=/home/sybednar/FPLC_GUI/FPLC_GUI_customization/chromatography_icon_2.jpg
+Icon=fplc-analysis
 Terminal=false
 Categories=Science;

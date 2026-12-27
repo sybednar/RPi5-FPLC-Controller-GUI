@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QApplication
 
 from . import theme
 from .model import Workspace
@@ -75,7 +77,10 @@ class ChromatogramPlot(pg.PlotWidget):
                                              pen=pg.mkPen(theme.GUIDE_COLOUR, width=1, style=Qt.DashLine),
                                              labelOpts={"position": 0.95, "color": theme.GUIDE_COLOUR}))
         if view is not None:
-            self.plotItem.vb.setRange(xRange=view[0], yRange=view[1], padding=0)
+            y0, y1 = view[1]
+            if np.isfinite(self._label_top) and self._label_top > y1:   # keep raised labels in sight
+                y1 = self._label_top + 0.03 * (y1 - y0)
+            self.plotItem.vb.setRange(xRange=view[0], yRange=(y0, y1), padding=0)
         else:
             self.plotItem.vb.enableAutoRange()
             self.plotItem.vb.autoRange(padding=0.03)   # now, so a later keep_view reads the real range
@@ -116,7 +121,12 @@ class ChromatogramPlot(pg.PlotWidget):
             # labels of peaks close together are stacked one above the other, so they don't overlap
             span = float(np.nanmax(x) - np.nanmin(x)) if np.isfinite(x).any() else 1.0
             gap = (0.07 if show_mw else 0.025) * span
-            label_h = (0.13 if show_mw else 0.07) * top      # rough height of one label in AU
+            # height of one label in AU, from the font and the plot's height on screen
+            lines = 2 if show_mw else 1
+            line_px = QFontMetrics(QApplication.font()).height()
+            h_px = self.plotItem.vb.height() or 300.0
+            y_span = (1.0 + (0.45 if show_mw else 0.25)) * max(top, 1e-6)   # about the range shown
+            label_h = (lines * line_px + 6) * y_span / max(h_px, 50.0)
             placed: list[tuple[float, float]] = []          # (x, bottom) of labels already drawn
             for n, (i, r) in enumerate(zip(idx, rows), start=1):
                 text = str(n)

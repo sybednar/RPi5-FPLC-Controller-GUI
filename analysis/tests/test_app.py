@@ -273,3 +273,13 @@ def test_fraction_ticks_are_vertical(window, app):
     assert len(ticks) == 1
     x, y = ticks[0].getData()
     assert np.allclose(x[0::2], x[1::2])                # each tick starts and ends at the same volume
+
+
+def test_mw_labels_stay_in_view(window, app):
+    build_calibration(window, app)
+    window.axis.setCurrentIndex(1)
+    app.processEvents()
+    window.show_mw.setChecked(True)                      # redraws keeping the zoom
+    app.processEvents()
+    y_top = window.plot.plotItem.vb.viewRange()[1][1]
+    assert window.plot._label_top <= y_top + 1e-9

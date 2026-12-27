@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FPLC GUI
+Comment=Run the FPLC (pumps, valve, UV monitor, fraction collector)
+Exec=/home/sybednar/FPLC_GUI/bin/python /home/sybednar/FPLC_GUI/FPLC_interface/main.py
+Icon=fplc-gui
+Terminal=false
+Categories=Science;
