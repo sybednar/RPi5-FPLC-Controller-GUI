@@ -1,4 +1,6 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.7.2 - Run_Method turns green again after Resume in runs with the UV monitor off;
+#closing the Paused window with its X no longer crashes such runs
 #ver 0.7.1 - pump wash can be stopped part-way: Stop Wash button in the Solvent Exchange dialog,
 #and Exit / the window's X ask whether to stop a running wash or keep it going. While a wash
 #runs with the dialog closed, Run_Method, the method editor and Desktop are greyed out and
@@ -1565,10 +1567,15 @@ class FPLCSystemApp(QMainWindow):
             print("RESUME_ADC sent to client")
             if self.worker is not None:
                 self.worker.resume()
-                self.update_run_button_state("running")
+            # ver 0.7.2 - back to green on every resume; before, only runs with the UV
+            # monitor on (a worker) reset it, so UV_OFF runs stayed yellow after Resume
+            self.update_run_button_state("running")
                 
         else:
-            self.worker.pause()
+            # Paused window closed with its X: the run stays paused (yellow); tap
+            # Pause_Method again to get the Resume button back
+            if self.worker is not None:  # ver 0.7.2 - UV_OFF runs have no worker (crashed here)
+                self.worker.pause()
             print("Paused the acquisition")
 
     def handle_fraction_collector_error(self, error_message):
