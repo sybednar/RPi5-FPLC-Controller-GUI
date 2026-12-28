@@ -255,6 +255,11 @@ and loads a 0.1 calibration file.
 
 ## Version notes
 
+- **0.2.1** (Dec 2026): methods that pump before injecting (for example a LOAD step
+  before the INJECT step) are read correctly. FPLC_GUI counts volume from the start of
+  the run; the program now finds the volume pumped before the first INJECT step in the
+  run notes and counts every volume from the injection, as in the calibration runs. The
+  Runs tab and the saved results say where the injection was.
 - **0.2.0** (Dec 2026): calibration from several standards runs, run roles,
   2nd-order fit, MW limited to the standards' range, Stokes-radius fit,
   Siegel–Monty mass and f/fmin from typed-in S values, Fractions tab with mg/ml

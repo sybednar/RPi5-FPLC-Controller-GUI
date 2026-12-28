@@ -1,4 +1,5 @@
 #data_analysis ver 0.5.2
+#GUI 0.7.3 - Plot View shows the whole method with a line at each step (from the run notes)
 #09-29-25 enchanced replot_from_csv function to incorporate pumpB% data plotting
 #12-04-26 revised plot_view to handle multistep program chromatograms
 #12-24-26 (GUI 0.7.0) peak smoothing/detection removed: peak analysis now lives in
@@ -114,7 +115,11 @@ def replot_from_csv(basepath, plot_widget, run_volume, max_y_value, update_plot,
         run_volume = max(finite_volumes)
     elif extracted_run_volume is not None:
         run_volume = extracted_run_volume
-    plot_widget.setXRange(0, run_volume, padding=0)
+    # GUI 0.7.3 - the method's steps from the run notes: lines at each step and the
+    # whole method on the x-axis (update_plot extends the range to the last step's end)
+    from plotting import step_marks_from_notes
+    step_marks = step_marks_from_notes(csv_path)
+    plot_widget.setXRange(0, max([run_volume] + [m["end"] for m in step_marks]), padding=0)
 
     # Use the file's own AUFS setting for the Y-axis scale on reload, instead
     # of whatever max_y_value the running app currently holds - that stale
@@ -132,5 +137,6 @@ def replot_from_csv(basepath, plot_widget, run_volume, max_y_value, update_plot,
         frac_mark_data=frac_mark_data,
         run_volume=run_volume,
         max_y_value=max_y_value,
-        pumpB_percent_data=pumpB_percent_data
+        pumpB_percent_data=pumpB_percent_data,
+        step_marks=step_marks
     )

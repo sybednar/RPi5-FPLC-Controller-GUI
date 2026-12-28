@@ -1,4 +1,7 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.7.3 - each data row records its method step: Step, Valve, Pump_Mode and
+#Step_Start_Volume (ml) (run volume where the step began). The live plot and Plot View show
+#the whole method on the x-axis with a dashed line and label at the start of each step.
 #ver 0.7.2 - Run_Method turns green again after Resume in runs with the UV monitor off;
 #closing the Paused window with its X no longer crashes such runs
 #ver 0.7.1 - pump wash can be stopped part-way: Stop Wash button in the Solvent Exchange dialog,
@@ -39,7 +42,7 @@ import pandas as pd
 import numpy as np
 from network import FPLCServer
 from hardware import set_gpio17, toggle_gpio17
-from plotting import create_plot_widget, update_plot
+from plotting import create_plot_widget, update_plot, step_marks_from_sequence
 from data_logger import DataLogger
 from listener import ReceiveClientSignalsAndData
 from method_editor import MethodEditor
@@ -602,7 +605,8 @@ class FPLCSystemApp(QMainWindow):
         ]
         self.data_fieldnames = [
         "Elapsed_Time (sec)", "Eluate_Volume (ml)", "Frac_Mark",
-        "Chan1 (volt)", "Chan1_AU280 (AU)", "Chan2", "PumpB_percent"
+        "Chan1 (volt)", "Chan1_AU280 (AU)", "Chan2", "PumpB_percent",
+        "Step", "Valve", "Pump_Mode", "Step_Start_Volume (ml)"   # ver 0.7.3
         ]
         self.logger = DataLogger(self.basepath, self.metadata_fieldnames, self.data_fieldnames)
 
@@ -741,6 +745,7 @@ class FPLCSystemApp(QMainWindow):
         self.method_stop_button.setStyleSheet("background-color: red; color: white;")
         self.current_step_index = 0
         self.volume_offset = 0.0  # fresh run - reset the cumulative offset
+        self.step_marks = step_marks_from_sequence(self.method_sequence)  # ver 0.7.3
         self.run_next_step()
 
     def write_run_notes_on_start(self):
@@ -833,7 +838,8 @@ class FPLCSystemApp(QMainWindow):
 
         # Update plot - extend the visible range to cover everything
         # accumulated so far plus this new step, not just this step alone.
-        self.plot_widget.setXRange(0, self.volume_offset + self.run_volume)
+        self.plot_widget.setXRange(0, max([self.volume_offset + self.run_volume]
+                                          + [m["end"] for m in getattr(self, "step_marks", [])]))  # ver 0.7.3: whole method
         self.update_plot_title()
 
         # Determine pump mode and prepare run packet
@@ -1347,6 +1353,15 @@ class FPLCSystemApp(QMainWindow):
             "Chan2": Chan2,
             "PumpB_percent": pumpB_percent
         }
+        # ver 0.7.3 - which method step this row belongs to
+        if 0 <= self.current_step_index < len(self.method_sequence):
+            step = self.method_sequence[self.current_step_index]
+            data_row.update({
+                "Step": self.current_step_index + 1,
+                "Valve": step.get("System Valve", ""),
+                "Pump_Mode": step.get("Pump Mode", "Isocratic"),
+                "Step_Start_Volume (ml)": self.volume_offset,
+            })
 
         if not self.metadata_written:
             metadata = {
@@ -1380,7 +1395,8 @@ class FPLCSystemApp(QMainWindow):
             self.frac_mark_data,
             self.volume_offset + self.run_volume,
             self.max_y_value,
-            self.pumpB_percent_data
+            self.pumpB_percent_data,
+            step_marks=getattr(self, "step_marks", None)  # ver 0.7.3
         )
 
     def open_run_notes_dialog(self):
@@ -1467,6 +1483,7 @@ class FPLCSystemApp(QMainWindow):
         self.acquisition_stopped = False
         self.clear_data()
         self.plot_widget.clear()
+        self.step_marks = []  # ver 0.7.3 - next run draws its own steps
 
         # Clear the legend (added to clear pumpB % legend)
         if self.plot_widget.plotItem.legend:

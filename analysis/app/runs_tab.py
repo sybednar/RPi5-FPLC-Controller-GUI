@@ -100,7 +100,15 @@ class RunsTab(QWidget):
             self.table.setItem(r, 5, name)
             self.table.setItem(r, 6, QTableWidgetItem(str(e.run.metadata.get("Column_type", ""))))
             note = e.error or e.run.notes.get("Sample", "") or e.run.notes.get("Other_Notes", "")
-            item = QTableWidgetItem(" ".join(str(note).split())[:120])
+            note = " ".join(str(note).split())[:120]
+            if not e.error and e.run.injection_ml:
+                # volumes are shown from injection; say where it was in the run
+                note = f"{note} · injected at {e.run.injection_ml:g} ml of the run".strip(" ·")
+            item = QTableWidgetItem(note)
+            if not e.error and e.run.injection_ml:
+                item.setToolTip("The method pumped this much before switching the valve to INJECT. "
+                                "All volumes here (plot, peaks, tubes) are counted from the injection, "
+                                "as in the calibration runs.")
             if e.error:
                 item.setForeground(QColor("#FF6B6B"))
             self.table.setItem(r, 7, item)

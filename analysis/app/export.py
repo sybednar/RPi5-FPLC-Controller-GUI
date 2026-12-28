@@ -51,6 +51,8 @@ def write_processed_csv(ws: Workspace, path: str) -> None:
         w.writerow([])
         w.writerow(["Processing", f"fplc_analysis {__version__}"])
         w.writerow(["Absorbance source", e.run.au_source])
+        w.writerow(["Injection at run volume (ml)", f"{e.run.injection_ml:g}"])
+        w.writerow(["Volumes in this file", "from injection" if e.run.injection_ml else "from the start of the run (= injection)"])
         w.writerow(["Smoothing window (ml)", s.smooth_ml])
         w.writerow(["Smoothing polynomial order", s.polyorder])
         w.writerow(["Baseline", s.baseline or "none"])

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -45,6 +46,7 @@ class Run:
     metadata: dict
     notes: dict = field(default_factory=dict)
     data: pd.DataFrame | None = None   # the full table as read
+    injection_ml: float = 0.0          # run volume at injection, already subtracted from `volume`
 
     @property
     def name(self) -> str:
@@ -96,6 +98,23 @@ def read_run_notes(csv_path: str) -> dict:
     return notes
 
 
+_STEP = re.compile(r"Step\s+\d+:.*?System Valve:\s*(\w+).*?Run Volume \(ml\):\s*([0-9.]+)")
+
+
+def injection_volume(notes: dict) -> float:
+    """Run volume (ml) pumped before the first INJECT step, from the method in the run
+    notes. FPLC_GUI counts volume from the start of the run, but elution volumes are
+    counted from injection (as in every calibration), so this is subtracted on loading.
+    0 when the method starts with INJECT, has no INJECT step, or is not in the notes."""
+    text = "\n".join(str(v) for v in notes.values() if "Run Method" in str(v))
+    before = 0.0
+    for valve, vol in _STEP.findall(text):
+        if valve.upper() == "INJECT":
+            return before
+        before += float(vol)
+    return 0.0
+
+
 def _drop_double_marks(idx: np.ndarray, volume: np.ndarray, fraction: float = 0.2) -> np.ndarray:
     """Drop a fraction mark that follows the previous one by less than 20 % of the
     usual fraction size: the same tube change logged twice (seen in some runs,
@@ -137,6 +156,11 @@ def load_run(csv_path: str, use_voltage: bool = True) -> Run:
     frac = _drop_double_marks(frac, volume)
     pumpB = df[COL_PUMPB].to_numpy(dtype=float) if COL_PUMPB in df.columns else None
 
+    notes = read_run_notes(csv_path)
+    injection = injection_volume(notes)
+    if injection:
+        volume = volume - injection        # elution volume from injection
+
     return Run(path=csv_path, volume=volume, au=au, au_source=source,
                frac_mark_index=frac, pumpB_percent=pumpB, metadata=meta,
-               notes=read_run_notes(csv_path), data=df)
+               notes=notes, data=df, injection_ml=injection)

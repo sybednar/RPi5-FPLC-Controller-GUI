@@ -18,7 +18,7 @@ from .peaks_tab import PeaksTab
 from .plot import ChromatogramPlot
 from .runs_tab import RunsTab
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 
 
 class MainWindow(QMainWindow):

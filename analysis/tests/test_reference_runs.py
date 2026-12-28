@@ -105,3 +105,27 @@ def test_standards_table():
         assert siegel_monty_mass(s.rs_nm, s.s20w, s.vbar_ml_g) == pytest.approx(s.mw_da, rel=0.06), n
     assert table["Apoferritin"].rs_nm == 6.65 and table["Apoferritin"].s20w == 17.0
     assert 1.0 < frictional_ratio(table["Thyroglobulin"].rs_nm, table["Thyroglobulin"].mw_da) < 1.6
+
+
+# ---- 0.2.1: methods that pump before injecting ---------------------------------
+def test_injection_offset_from_method():
+    """Dec 28 run: step 1 pumps 2.5 ml on LOAD, step 2 injects. Volumes must be counted
+    from the injection, as in the calibration runs (which inject at step 1)."""
+    from fplc_analysis import load_run, analyse, Settings, FractionSettings, baseline_offset, fraction_table
+    r = load_run(os.path.join(DATA, "2026_Dec_28_122948_UNKNWN.csv"))
+    assert r.injection_ml == 2.5
+    assert abs(float(np.nanmin(r.volume))) < 0.01            # recording starts at injection
+    res = analyse(r, Settings(min_prominence=0.01))
+    ve = res.peaks["Ve_ml"].round(2).tolist()
+    assert ve == [8.79, 11.14, 16.13]                         # CalbI (Dec 26): 8.83, 11.19, 16.17
+    assert res.peaks["fraction"].tolist() == [19, 23, 33]
+    # carbonic anhydrase II, E 1.732: about 300 ug loaded
+    fs = FractionSettings(abs_01pct=1.732)
+    ug = res.peaks["area_AU_ml"].iloc[2] / (fs.response_factor * 1.732 * fs.path_cm) * 1000
+    assert 300 < ug < 360
+
+
+def test_calibration_runs_have_no_offset():
+    from fplc_analysis import load_run
+    for name in ("2026_Dec_19_132321_Calb.csv", "2026_Dec_22_121334_CalbII.csv"):
+        assert load_run(os.path.join(DATA, name)).injection_ml == 0.0
