@@ -2,7 +2,14 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 '''
-FPLC_client_0.6.4 (FPLC_controller) -
+FPLC_client_0.6.5 (FPLC_controller) -
+ver 0.6.5 - pump wash can be stopped part-way. New GUI message WASH_ABORT_JSON:{"WASH_PUMPS":[...]}
+  puts the named pump(s) in standby (run pin LOW, P-500 pin 11) and releases the wash
+  input (wash pin HIGH, P-500 pin 1), then returns the MV-7 to LOAD once no pump is
+  washing, and answers WASH_ABORTED:[...]. A run request that arrives while a wash is
+  still going (the GUI blocks this) now stops the wash first instead of driving the same
+  pins and valve at the same time. MCP23017 pin changes are now done under a lock (the
+  read-modify-write of a port could interleave between threads).
 ver 0.6.4 - 'systemctl stop/restart' and Pi shutdown/reboot now run the same safe-idle
   cleanup as closing the GUI. systemd stops the client with SIGTERM, which Python by
   default obeys by exiting at once, skipping the 'finally:' cleanup (the MCP23017 keeps
@@ -143,6 +150,7 @@ class MCP23017:
         self.OLATB = 0x15# Output latch register for port B
         self.GPPUA = 0x0C# Pull-up resistor config for port A
         self.GPPUB = 0x0D# Pull-up resistor config for port B
+        self.lock = threading.RLock()  # ver 0.6.5 - pin changes are read-modify-write of a whole port
 
         # ver 0.6.0 - idle (inactive) output pattern for both ports:
         #   bit0 wash = HIGH (inactive), bit1 run = LOW (standby),
@@ -171,38 +179,42 @@ class MCP23017:
 
 
     def set_pin_low(self, port, pin):
-        if port == 'A':
-            current_value = self.bus.read_byte_data(self.address, self.OLATA)
-            new_value = current_value & ~(1 << pin)
-            self.bus.write_byte_data(self.address, self.OLATA, new_value)
-        elif port == 'B':
-            current_value = self.bus.read_byte_data(self.address, self.OLATB)
-            new_value = current_value & ~(1 << pin)
-            self.bus.write_byte_data(self.address, self.OLATB, new_value)
+        with self.lock:
+            if port == 'A':
+                current_value = self.bus.read_byte_data(self.address, self.OLATA)
+                new_value = current_value & ~(1 << pin)
+                self.bus.write_byte_data(self.address, self.OLATA, new_value)
+            elif port == 'B':
+                current_value = self.bus.read_byte_data(self.address, self.OLATB)
+                new_value = current_value & ~(1 << pin)
+                self.bus.write_byte_data(self.address, self.OLATB, new_value)
 
     def set_pin_high(self, port, pin):
-        if port == 'A':
-            current_value = self.bus.read_byte_data(self.address, self.OLATA)
-            new_value = current_value | (1 << pin)
-            self.bus.write_byte_data(self.address, self.OLATA, new_value)
-        elif port == 'B':
-            current_value = self.bus.read_byte_data(self.address, self.OLATB)
-            new_value = current_value | (1 << pin)
-            self.bus.write_byte_data(self.address, self.OLATB, new_value)
+        with self.lock:
+            if port == 'A':
+                current_value = self.bus.read_byte_data(self.address, self.OLATA)
+                new_value = current_value | (1 << pin)
+                self.bus.write_byte_data(self.address, self.OLATA, new_value)
+            elif port == 'B':
+                current_value = self.bus.read_byte_data(self.address, self.OLATB)
+                new_value = current_value | (1 << pin)
+                self.bus.write_byte_data(self.address, self.OLATB, new_value)
             
     def read_pin(self, port, pin):
-        if port == 'A':
-            gpio_state = self.bus.read_byte_data(self.address, 0x12)# GPIOA register
-        elif port == 'B':
-            gpio_state = self.bus.read_byte_data(self.address, 0x13)# GPIOB register
-        else:
-            raise ValueError("Invalid port. Use 'A' or 'B'.")
+        with self.lock:
+            if port == 'A':
+                gpio_state = self.bus.read_byte_data(self.address, 0x12)# GPIOA register
+            elif port == 'B':
+                gpio_state = self.bus.read_byte_data(self.address, 0x13)# GPIOB register
+            else:
+                raise ValueError("Invalid port. Use 'A' or 'B'.")
         return (gpio_state >> pin) & 0x01
     
     def set_safe_idle(self):
         # ver 0.6.0 - every MCP23017 output to its INACTIVE level
-        self.bus.write_byte_data(self.address, self.OLATA, self.SAFE_IDLE_A)
-        self.bus.write_byte_data(self.address, self.OLATB, self.SAFE_IDLE_B)
+        with self.lock:
+            self.bus.write_byte_data(self.address, self.OLATA, self.SAFE_IDLE_A)
+            self.bus.write_byte_data(self.address, self.OLATB, self.SAFE_IDLE_B)
         print("MCP23017: outputs set to safe idle")
 
     def clear_all_outputs(self):
@@ -246,6 +258,11 @@ class SolventExchangePumps:
         # concurrent monitor thread fighting over the same MCP pins.
         self.washing = set()
         self.lock = threading.Lock()
+        # ver 0.6.5 - pumps whose wash was stopped from the GUI (or by a run request),
+        # and an event that is set whenever no wash is going and the valve is back at LOAD.
+        self.aborted = set()
+        self.idle = threading.Event()
+        self.idle.set()
 
     def start_wash(self, pump_ids):
         # ver 0.5.5 - hard backstop: refuse to start a wash while an FPLC
@@ -272,6 +289,8 @@ class SolventExchangePumps:
                 return
             was_idle = not self.washing
             self.washing.update(new_pumps)
+            self.aborted.difference_update(new_pumps)
+            self.idle.clear()
 
         print(f"Starting solvent exchange for pumps: {new_pumps}")
 
@@ -288,6 +307,8 @@ class SolventExchangePumps:
                 print("Valve failed to reach WASH position. Aborting wash.")
                 with self.lock:
                     self.washing.difference_update(new_pumps)
+                    if not self.washing:
+                        self.idle.set()
                 return
             print("Valve confirmed in WASH position. Proceeding with wash.")
 
@@ -298,13 +319,22 @@ class SolventExchangePumps:
             pin_status = config["pin_status"]
             pin_run = config["pin_run"]
 
-            # Start wash
-            self.mcp.set_pin_high(port, pin_run)# Run mode
-            self.mcp.set_pin_low(port, pin_wash)# Activate wash
-            print(f"Pump{pump_id} wash started")
+            # Start wash (unless it was stopped while the valve was still moving)
+            with self.lock:
+                if pump_id in self.aborted:
+                    stopped_early = True
+                else:
+                    stopped_early = False
+                    self.mcp.set_pin_high(port, pin_run)# Run mode
+                    self.mcp.set_pin_low(port, pin_wash)# Activate wash
+            if not stopped_early:
+                print(f"Pump{pump_id} wash started")
 
-            # Wait for wash to complete
-            while self.mcp.read_pin(port, pin_wash) == 0:
+            # Wait for wash to complete. stop_wash() releases the wash pin, which also
+            # ends this loop (the latch reads back HIGH).
+            while not stopped_early and self.mcp.read_pin(port, pin_wash) == 0:
+                if pump_id in self.aborted:
+                    break
                 if self.mcp.read_pin(port, pin_status) == 1:
                     self.mcp.set_pin_high(port, pin_wash)# Deactivate wash
                     self.mcp.set_pin_low(port, pin_run)# Standby
@@ -322,15 +352,68 @@ class SolventExchangePumps:
             # to LOAD the moment THIS pump finished even if the other pump's
             # wash (started in an overlapping call) was still running.
             with self.lock:
+                was_aborted = pump_id in self.aborted
+                self.aborted.discard(pump_id)
                 self.washing.discard(pump_id)
                 move_to_load = not self.washing
+            if was_aborted:
+                print(f"Pump{pump_id} wash stopped")
+                try:
+                    self.sock.sendall(f"WASH_ABORTED:{json.dumps([pump_id])}".encode('utf-8'))
+                except socket.error as e:
+                    print(f"Socket error: {e}")
             if move_to_load:
-                self.valve_controller.move_to_position("LOAD")
-                print("All washes complete. Valve moved to LOAD.")
+                try:
+                    self.valve_controller.move_to_position("LOAD")
+                    print("All washes finished. Valve moved to LOAD.")
+                except Exception as e:
+                    print(f"Valve movement error after wash: {e}")
+                finally:
+                    with self.lock:
+                        if not self.washing:
+                            self.idle.set()
 
         # Start a thread for each newly-accepted pump
         for pid in new_pumps:
             threading.Thread(target=monitor_pump, args=(pid,), daemon=True).start()
+
+    def stop_wash(self, pump_ids):
+        # ver 0.6.5 - stop a wash part-way. The P-500 stops when its RUN/STANDBY input
+        # (pin 11, our run pin) goes to 0 = standby; the wash input (pin 1) is released
+        # (HIGH = not activated) at the same time. The pump's monitor thread then sees
+        # the wash pin HIGH, reports WASH_ABORTED and moves the valve to LOAD once no
+        # pump is washing.
+        with self.lock:
+            targets = [pid for pid in pump_ids if pid in self.washing]
+            self.aborted.update(targets)
+            for pid in targets:
+                cfg = self.pump_configs[pid]
+                self.mcp.set_pin_low(cfg["port"], cfg["pin_run"])    # standby: pump stops
+                self.mcp.set_pin_high(cfg["port"], cfg["pin_wash"])  # wash input released
+        if targets:
+            print(f"Stopping solvent wash for pump(s): {targets}")
+        else:
+            print(f"Stop wash requested for {pump_ids}, but no wash is running.")
+            try:
+                self.sock.sendall(f"WASH_ABORTED:{json.dumps([])}".encode('utf-8'))
+            except socket.error as e:
+                print(f"Socket error: {e}")
+        return targets
+
+    def stop_all_and_wait(self, timeout=30.0):
+        # ver 0.6.5 - used before a run starts: stop any wash still going and wait until
+        # its thread has put the valve back to LOAD, so the run does not fight over the
+        # same pins and valve. Returns True when no wash is left.
+        with self.lock:
+            running = list(self.washing)
+        if not running:
+            return True
+        print(f"Run requested while pump(s) {running} still washing: stopping the wash first.")
+        self.stop_wash(running)
+        ok = self.idle.wait(timeout)
+        if not ok:
+            print("Wash did not finish stopping in time.")
+        return ok
 
 
 # ---------------- PumpA Flowrate Controller ----------------
@@ -1285,6 +1368,14 @@ if __name__ == '__main__':
                 except json.JSONDecodeError as e:
                     print(f"Error decoding WASH_PUMPS_JSON: {e}")
 
+            elif signal.startswith("WASH_ABORT_JSON:"):  # ver 0.6.5
+                try:
+                    abort_command = json.loads(signal.split(":", 1)[1])
+                    pumps = abort_command.get("WASH_PUMPS", ["A", "B"])
+                    solvent_exchange_pumps.stop_wash(pumps)
+                except json.JSONDecodeError as e:
+                    print(f"Error decoding WASH_ABORT_JSON: {e}")
+
             elif signal == "PAUSE_ADC":
                 print("Received PAUSE_ADC signal")
                 data_acquisition.pause()
@@ -1330,6 +1421,12 @@ if __name__ == '__main__':
                         data_acquisition.gain = 4
                     else:
                         data_acquisition.gain = 16
+
+                    # ver 0.6.5 - a wash still going would drive the same pump pins and the
+                    # valve: stop it and wait for the valve to reach LOAD first (the GUI blocks
+                    # Run_Method during a wash, so this is only a backstop)
+                    if start_pumps:
+                        solvent_exchange_pumps.stop_all_and_wait()
 
                     # Move valve and confirm position
                     valve_success = False
@@ -1416,6 +1513,12 @@ if __name__ == '__main__':
                         data_acquisition.gain = 4
                     else:
                         data_acquisition.gain = 16                    
+
+                    # ver 0.6.5 - a wash still going would drive the same pump pins and the
+                    # valve: stop it and wait for the valve to reach LOAD first (the GUI blocks
+                    # Run_Method during a wash, so this is only a backstop)
+                    if start_pumps:
+                        solvent_exchange_pumps.stop_all_and_wait()
 
                     # Move valve and confirm position
                     valve_success = False

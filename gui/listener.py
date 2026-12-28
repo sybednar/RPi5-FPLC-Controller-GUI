@@ -1,8 +1,11 @@
 #listener.py ver 0.5.1 revised 12-04-26
+#ver 0.7.1 - WASH_ABORTED:[pumps] from FPLC_client 0.6.5 -> wash_aborted_signal
 from PySide6.QtCore import QObject, Signal
 import threading
 import socket
 import time
+import json
+import re
 
 class ReceiveClientSignalsAndData(QObject):
     pumpA_wash_completed_signal = Signal()
@@ -21,6 +24,7 @@ class ReceiveClientSignalsAndData(QObject):
     valve_error_signal = Signal(str)
     valve_position_signal = Signal(str)
     wash_rejected_signal = Signal(str)  # ver 0.5.5
+    wash_aborted_signal = Signal(str)  # ver 0.7.1 - JSON list of pumps whose wash was stopped
 
     def __init__(self, connection):
         super().__init__()
@@ -48,7 +52,25 @@ class ReceiveClientSignalsAndData(QObject):
                 message = data.decode('utf-8').strip()
                 print(f"[Listener] Received: {message}")
 
-                if "PUMP_A_WASH_COMPLETED" in message:
+                # ver 0.7.1 - stopped washes. Two pumps stopping together can arrive in
+                # one read ('WASH_ABORTED:["A"]WASH_ABORTED:["B"]'), possibly with a
+                # completion, so collect every one and also pass on any completion.
+                if "WASH_ABORTED:" in message:
+                    stopped = []
+                    for part in re.findall(r'WASH_ABORTED:(\[[^\]]*\])', message):
+                        try:
+                            stopped += [p for p in json.loads(part) if p not in stopped]
+                        except json.JSONDecodeError:
+                            pass
+                    self.wash_aborted_signal.emit(json.dumps(stopped))
+                    if "PUMP_A_WASH_COMPLETED" in message:
+                        self.pumpA_wash_completed_signal.emit()
+                    if "PUMP_B_WASH_COMPLETED" in message:
+                        self.pumpB_wash_completed_signal.emit()
+                    if "HEARTBEAT" in message:
+                        self.last_heartbeat = time.time()
+
+                elif "PUMP_A_WASH_COMPLETED" in message:
                     self.pumpA_wash_completed_signal.emit()
                     
                 elif "PUMP_B_WASH_COMPLETED" in message:

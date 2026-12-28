@@ -1,0 +1,84 @@
+{
+  "column": "Superdex 200 Increase 10/300 GL",
+  "V0_ml": 8.281793353954951,
+  "Vt_ml": 24.0,
+  "standards": [
+    {
+      "name": "Apoferritin",
+      "mw_kDa": 481.0,
+      "Ve_ml": 9.876108517249426,
+      "run": "2026_Dec_26_144125_200Calb2",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 6.65
+    },
+    {
+      "name": "yADH",
+      "mw_kDa": 150.0,
+      "Ve_ml": 12.159383636713027,
+      "run": "2026_Dec_26_144125_200Calb2",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 4.6
+    },
+    {
+      "name": "Carbonic anhydrase",
+      "mw_kDa": 29.0,
+      "Ve_ml": 16.128052252531052,
+      "run": "2026_Dec_26_144125_200Calb2",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 2.39
+    },
+    {
+      "name": "Thyroglobulin",
+      "mw_kDa": 669.0,
+      "Ve_ml": 8.825987976789474,
+      "run": "2026_Dec_26_125441_200CalbI",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 8.5
+    },
+    {
+      "name": "beta-Amylase",
+      "mw_kDa": 200.0,
+      "Ve_ml": 11.188596363862356,
+      "run": "2026_Dec_26_125441_200CalbI",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 5.4
+    },
+    {
+      "name": "Carbonic anhydrase",
+      "mw_kDa": 29.0,
+      "Ve_ml": 16.165276541312537,
+      "run": "2026_Dec_26_125441_200CalbI",
+      "V0_ml": 8.281793353954951,
+      "rs_nm": 2.39
+    }
+  ],
+  "fit_type": "linear",
+  "coeffs": [
+    -2.960616846022517,
+    5.92183332591612
+  ],
+  "intercept": 5.92183332591612,
+  "slope": -2.960616846022517,
+  "r_squared": 0.9913913346754025,
+  "kav_min": 0.03462192825741038,
+  "kav_max": 0.5003669451658322,
+  "rs_fit_type": null,
+  "rs_coeffs": null,
+  "rs_r_squared": null,
+  "conditions": {
+    "void_runs": [
+      "2026_Dec_26_163254_200BluDex"
+    ],
+    "standards_runs": [
+      "2026_Dec_26_144125_200Calb2",
+      "2026_Dec_26_125441_200CalbI"
+    ],
+    "column_type": "Superdex-200",
+    "flow_ml_min": 0.5,
+    "aufs": 0.2,
+    "uv_monitor": "Pharmacia UV MII",
+    "buffer": "20 mM Hepes pH7.5, 100 mM NaCl"
+  },
+  "notes": "V0 from 2026_Dec_26_163254_200BluDex; standards from 2026_Dec_26_144125_200Calb2, 2026_Dec_26_125441_200CalbI",
+  "created": "2026-12-27"
+}

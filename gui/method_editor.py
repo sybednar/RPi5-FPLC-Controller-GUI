@@ -1,10 +1,11 @@
 #method_editor.py ver 0.5.2 
+#ver 0.7.1 - method table is display-only (no selection highlight, no typing into cells)
 
 import json
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QTableWidget, QGridLayout,
     QTableWidgetItem, QFileDialog, QDialog, QDialogButtonBox, QSpinBox, QDoubleSpinBox,
-    QComboBox, QMessageBox, QCheckBox
+    QComboBox, QMessageBox, QCheckBox, QAbstractItemView
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette, QColor, QBrush
@@ -105,6 +106,11 @@ class MethodEditor(QWidget):
 
         self.table = QTableWidget(0, 9)
         self.table.setStyleSheet("border: 1px solid white;")    
+        # ver 0.7.1 - display only: steps are changed with Add/Edit/Delete Step, so cells are
+        # not selectable (no blue highlight when tapped) and cannot be typed into
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.verticalHeader().setVisible(False)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

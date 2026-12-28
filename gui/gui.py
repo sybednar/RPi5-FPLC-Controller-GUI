@@ -1,4 +1,10 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.7.1 - pump wash can be stopped part-way: Stop Wash button in the Solvent Exchange dialog,
+#and Exit / the window's X ask whether to stop a running wash or keep it going. While a wash
+#runs with the dialog closed, Run_Method, the method editor and Desktop are greyed out and
+#Solvent Change turns green; tap it to reopen the dialog and stop the wash. Needs
+#FPLC_client 0.6.5 (WASH_ABORT_JSON / WASH_ABORTED). Method table cells no longer turn
+#blue when tapped (display-only table, method_editor.py).
 #ver 0.7.0 - Peak_ID replaced by the FPLC_analysis button, which starts the separate
 #analysis program (analysis/ in the repo); old Peak_ID dialog and code removed
 #adding plotting of pumpB percent
@@ -233,14 +239,23 @@ class SolventExchangeDialog(QDialog):
         layout.addWidget(self.pumpB_button)
 
         self.start_wash_button = QPushButton("Start Wash")
+        self.start_wash_button.setAutoDefault(False)
         self.start_wash_button.clicked.connect(self.start_wash)
         layout.addWidget(self.start_wash_button)
 
+        # ver 0.7.1 - stop a running wash (pumps to standby, valve back to LOAD)
+        self.stop_wash_button = QPushButton("Stop Wash")
+        self.stop_wash_button.setAutoDefault(False)
+        self.stop_wash_button.clicked.connect(self.stop_wash)
+        layout.addWidget(self.stop_wash_button)
+
         self.exit_button = QPushButton("Exit")
+        self.exit_button.setAutoDefault(False)
         self.exit_button.clicked.connect(self.exit_dialog)
         layout.addWidget(self.exit_button)
 
         self.setLayout(layout)
+        self._allow_close = False   # ver 0.7.1 - set once the user has chosen what happens to a running wash
 
         # ver 0.5.8 - derive the initial label/style from the real wash_pumpA/
         # wash_pumpB flags instead of hardcoding "OFF" text here. That hardcoded
@@ -251,6 +266,29 @@ class SolventExchangeDialog(QDialog):
         # False on a fresh open, but deriving the label from the flag means
         # the two can never go out of sync again even in some other edge case.
         self.refresh_toggle_buttons()
+        self.refresh_stop_button()
+
+    def refresh_stop_button(self):
+        # ver 0.7.1 - Stop Wash is live (red) only while a wash is running
+        running = self.parent().wash_in_progress()
+        self.stop_wash_button.setEnabled(running)
+        self.stop_wash_button.setText("Stop Wash")
+        self.stop_wash_button.setStyleSheet("background-color: #b00020; color: white;" if running
+                                            else "color: gray; background-color: #2e2e2e;")
+
+    def stop_wash(self):
+        parent = self.parent()
+        pumps = parent.pumps_washing()
+        if not pumps:
+            return
+        if parent.send_wash_abort(pumps):
+            self.stop_wash_button.setEnabled(False)
+            self.stop_wash_button.setText("Stopping...")
+            self.stop_wash_button.setStyleSheet("color: gray; background-color: #2e2e2e;")
+            for pid in pumps:
+                button = self.pumpA_button if pid == "A" else self.pumpB_button
+                button.setText(f"Pump{pid}: Stopping...")
+                button.setStyleSheet("background-color: #b06000; color: white;")
 
     def refresh_toggle_buttons(self):
         parent = self.parent()
@@ -307,15 +345,55 @@ class SolventExchangeDialog(QDialog):
             message = f'WASH_PUMPS_JSON:{json.dumps({"WASH_PUMPS": wash_pumps})}'
             parent.connection.sendall(message.encode('utf-8'))
             print(f"Sent WASH_PUMPS_JSON message: {message}")
+        self.refresh_stop_button()
+        parent.update_wash_lock()
 
     def exit_dialog(self):
-        self.parent().wash_pumpA = False
-        self.parent().wash_pumpB = False
+        # ver 0.7.1 - Exit no longer leaves a wash running without asking
+        parent = self.parent()
+        pumps = parent.pumps_washing()
+        if pumps:
+            names = " and ".join(f"Pump{p}" for p in pumps)
+            box = QMessageBox(self)
+            box.setWindowTitle("Wash still running")
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText(f"{names} {'is' if len(pumps) == 1 else 'are'} still washing.")
+            box.setInformativeText("Stop the wash now, or keep it running with this window closed?\n"
+                                   "(While it runs, Run_Method is greyed out; tap Solvent Change "
+                                   "to come back here and stop it.)")
+            stop_btn = box.addButton("Stop wash", QMessageBox.ButtonRole.DestructiveRole)
+            keep_btn = box.addButton("Keep washing", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is stop_btn:
+                parent.send_wash_abort(pumps)
+            elif box.clickedButton() is not keep_btn:
+                return                      # Cancel: stay in the dialog
+        parent.wash_pumpA = False
+        parent.wash_pumpB = False
         self.pumpA_button.setText("PumpA: Wash OFF")  # ver 0.5.6
         self.pumpA_button.setStyleSheet("")  # ver 0.5.8
         self.pumpB_button.setText("PumpB: Wash OFF")  # ver 0.5.6
         self.pumpB_button.setStyleSheet("")  # ver 0.5.8
+        self._allow_close = True
         self.close()
+
+    def closeEvent(self, event):
+        # ver 0.7.1 - the window's X goes through the same question as Exit while a wash
+        # runs. Closing from the program (a wash finished or was stopped) is let through.
+        if self._allow_close or not self.parent().wash_in_progress():
+            event.accept()
+            QDialog.done(self, QDialog.DialogCode.Rejected)   # ends exec()
+            return
+        event.ignore()
+        self.exit_dialog()
+
+    def reject(self):
+        # ver 0.7.1 - Esc key: same question as the window's X while a wash runs
+        if self._allow_close or not self.parent().wash_in_progress():
+            super().reject()
+        else:
+            self.exit_dialog()
 
 class NotesDialog(QDialog):
     def __init__(self, parent=None):
@@ -970,6 +1048,7 @@ class FPLCSystemApp(QMainWindow):
                     self.listener.valve_error_signal.connect(self.handle_valve_error)
                     self.listener.valve_position_signal.connect(self.handle_valve_position)
                     self.listener.wash_rejected_signal.connect(self.handle_wash_rejected)  # ver 0.5.5
+                    self.listener.wash_aborted_signal.connect(self.handle_wash_aborted)  # ver 0.7.1
                     if self.worker:
                         self.listener.data_received_signal.connect(self.worker.handle_data_received)
 
@@ -992,6 +1071,7 @@ class FPLCSystemApp(QMainWindow):
             self.solvent_exchange_dialog.pumpB_button.setText("PumpB: Washing...")  # ver 0.5.6
             self.solvent_exchange_dialog.pumpB_button.setStyleSheet("background-color: green; color: white;")
             self.solvent_exchange_dialog.pumpB_button.setEnabled(False)
+        self.solvent_exchange_dialog.refresh_stop_button()  # ver 0.7.1
         # ver 0.5.7 - .exec() instead of setModal(True)+.show(). This was the
         # only dialog in the app not already using .exec(), and that
         # mismatch is what caused the bug: closing a setModal(True)/.show()
@@ -1007,6 +1087,94 @@ class FPLCSystemApp(QMainWindow):
         # every other dialog in this file.
         self.solvent_exchange_dialog.exec()
         self.solvent_exchange_dialog = None  # ver 0.5.7 - exec() only returns once the dialog is gone; drop the reference so the next click gets a clean reinstantiation
+        self.update_wash_lock()  # ver 0.7.1
+
+    # ---- ver 0.7.1 - running washes, stopping them, and greying out the run controls ----
+    def pumps_washing(self):
+        pumps = []
+        if self.pumpA_wash_started and not self.pumpA_wash_done:
+            pumps.append("A")
+        if self.pumpB_wash_started and not self.pumpB_wash_done:
+            pumps.append("B")
+        return pumps
+
+    def wash_in_progress(self):
+        return bool(self.pumps_washing())
+
+    def send_wash_abort(self, pumps):
+        if self.connection is None:
+            QMessageBox.warning(self, "Stop Wash", "FPLC client is not connected: the wash cannot be stopped from here.")
+            return False
+        message = f'WASH_ABORT_JSON:{json.dumps({"WASH_PUMPS": list(pumps)})}'
+        try:
+            self.connection.sendall(message.encode('utf-8'))
+        except OSError as e:
+            QMessageBox.warning(self, "Stop Wash", f"Could not send the stop command: {e}")
+            return False
+        print(f"Sent WASH_ABORT_JSON message: {message}")
+        return True
+
+    def update_wash_lock(self):
+        # While a wash runs: no runs, no method changes, no leaving the GUI; Solvent Change
+        # stays usable (green) so the wash can be stopped. Undone when no wash is left.
+        washing = self.wash_in_progress()
+        for button in (self.method_run_button, self.desktop_button):
+            button.setEnabled(not washing)
+            if washing:
+                effect = QGraphicsOpacityEffect()
+                effect.setOpacity(0.4)
+                button.setGraphicsEffect(effect)
+                button.setStyleSheet("color: gray; background-color: #444;")
+            else:
+                button.setGraphicsEffect(None)
+                button.setStyleSheet("")
+        self.method_editor.setEnabled(not washing)
+        if washing:
+            effect = QGraphicsOpacityEffect()
+            effect.setOpacity(0.4)
+            self.method_editor.setGraphicsEffect(effect)
+            self.pump_wash_button.setStyleSheet("background-color: green; color: white;")
+            self.pump_wash_button.setToolTip("Pump wash running: tap to see it or stop it")
+        else:
+            self.method_editor.setGraphicsEffect(None)
+            self.pump_wash_button.setStyleSheet("")
+            self.pump_wash_button.setToolTip("")
+
+    def handle_wash_aborted(self, payload):
+        # FPLC_client 0.6.5 answers a stop with WASH_ABORTED:[pumps]; [] means no wash was running
+        try:
+            pumps = json.loads(payload)
+        except (json.JSONDecodeError, TypeError):
+            pumps = []
+        print(f"[DEBUG] Wash stopped for pumps: {pumps}")
+        if not pumps:
+            pumps = self.pumps_washing()    # controller says nothing is running: clear our view too
+        for pid in pumps:
+            if pid == "A":
+                self.pumpA_wash_started = False
+                self.pumpA_wash_done = False
+            elif pid == "B":
+                self.pumpB_wash_started = False
+                self.pumpB_wash_done = False
+        dialog = self.solvent_exchange_dialog
+        if dialog is not None and dialog.isVisible():
+            for pid in pumps:
+                button = dialog.pumpA_button if pid == "A" else dialog.pumpB_button
+                button.setText(f"Pump{pid}: Wash stopped")
+                button.setStyleSheet("")
+                button.setEnabled(True)
+            dialog.refresh_stop_button()
+        if not self.wash_in_progress():
+            if dialog is not None and dialog.isVisible():
+                dialog._allow_close = True
+                dialog.close()
+            self.reset_wash_flags()
+            if pumps:
+                names = " and ".join(f"Pump{p}" for p in pumps)
+                QMessageBox.information(self, "Wash stopped",
+                                        f"{names} wash stopped. The pump{'s are' if len(pumps) > 1 else ' is'} "
+                                        "in standby and the system valve is returning to LOAD.")
+        self.update_wash_lock()
         
     def set_solvent_button_enabled(self, enabled):
         self.pump_wash_button.setEnabled(enabled)
@@ -1022,7 +1190,9 @@ class FPLCSystemApp(QMainWindow):
             self.solvent_exchange_dialog.pumpA_button.setText("PumpA: Wash Complete")  # ver 0.5.6
             self.solvent_exchange_dialog.pumpA_button.setStyleSheet("")
             self.solvent_exchange_dialog.pumpA_button.setEnabled(True)  # ver 0.5.5
+            self.solvent_exchange_dialog.refresh_stop_button()  # ver 0.7.1
         self.check_if_wash_complete()
+        self.update_wash_lock()  # ver 0.7.1
 
     def handle_pumpB_wash_completed(self):
         print("[DEBUG] PumpB wash completed signal received")
@@ -1031,7 +1201,9 @@ class FPLCSystemApp(QMainWindow):
             self.solvent_exchange_dialog.pumpB_button.setText("PumpB: Wash Complete")  # ver 0.5.6
             self.solvent_exchange_dialog.pumpB_button.setStyleSheet("")
             self.solvent_exchange_dialog.pumpB_button.setEnabled(True)  # ver 0.5.5
+            self.solvent_exchange_dialog.refresh_stop_button()  # ver 0.7.1
         self.check_if_wash_complete()
+        self.update_wash_lock()  # ver 0.7.1
 
     def check_if_wash_complete(self):
         print(f"[DEBUG] pumpA_wash_started: {self.pumpA_wash_started}, pumpA_wash_done: {self.pumpA_wash_done}")
@@ -1043,6 +1215,7 @@ class FPLCSystemApp(QMainWindow):
             (self.pumpB_wash_started and not self.pumpA_wash_started and self.pumpB_wash_done):
             print("[DEBUG] All required washes completed. Closing dialog.")
             if self.solvent_exchange_dialog is not None and self.solvent_exchange_dialog.isVisible():  # ver 0.5.7
+                self.solvent_exchange_dialog._allow_close = True  # ver 0.7.1
                 self.solvent_exchange_dialog.close()  # ver 0.5.7 - with .exec() now driving the dialog, this close() unwinds its nested event loop cleanly, and open_solvent_exchange_dialog() clears the reference once exec() returns
             self.reset_wash_flags()
 
@@ -1083,6 +1256,9 @@ class FPLCSystemApp(QMainWindow):
                 self.solvent_exchange_dialog.pumpB_button.setText("PumpB: Wash OFF")  # ver 0.5.6
                 self.solvent_exchange_dialog.pumpB_button.setStyleSheet("")
                 self.solvent_exchange_dialog.pumpB_button.setEnabled(True)
+        if self.solvent_exchange_dialog is not None and self.solvent_exchange_dialog.isVisible():
+            self.solvent_exchange_dialog.refresh_stop_button()  # ver 0.7.1
+        self.update_wash_lock()  # ver 0.7.1
         
             
     def update_volume_delivered_progress(self, volume_delivered: float):
@@ -1468,6 +1644,11 @@ class FPLCSystemApp(QMainWindow):
         self.connection = None
         self.connection_status_label.setText("FPLC not connected")
         self.connection_status_label.setStyleSheet("background-color: red; color: white; border: 1px solid black;")
+        # ver 0.7.1 - the controller puts every output in its idle state when the connection
+        # drops (pumps standby, wash released), so no wash is left running: unlock the GUI
+        if self.wash_in_progress():
+            self.reset_wash_flags()
+            self.update_wash_lock()
         #self.update_manual_controls()
 
     def close_application(self):
