@@ -1,4 +1,7 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.7.4 - the end-of-run stop sends STOP_ADC / STOP_FRAC when ANY step had the UV monitor /
+#fraction collector on (was: only the last step), so a method ending in a UV-off wash step
+#is closed properly. Needs FPLC_client 0.6.6 (PumpB % and run clock fixes).
 #ver 0.7.3 - each data row records its method step: Step, Valve, Pump_Mode and
 #Step_Start_Volume (ml) (run volume where the step began). The live plot and Plot View show
 #the whole method on the x-axis with a dashed line and label at the start of each step.
@@ -932,10 +935,11 @@ class FPLCSystemApp(QMainWindow):
                 "PumpB_max_percent": 0.0
             }
 
-            if self.method_sequence and self.method_sequence[-1].get("Monitor", "UV_OFF") == "UV_ON":
+            # ver 0.7.4 - any step, not only the last (a method may end with a UV-off wash step)
+            if any(st.get("Monitor", "UV_OFF") == "UV_ON" for st in self.method_sequence):
                 stop_method_packet["STOP_ADC"] = True
             
-            if self.method_sequence and self.method_sequence[-1].get("Frac Collect", "OFF") == "ON":
+            if any(st.get("Frac Collect", "OFF") == "ON" for st in self.method_sequence):
                 stop_method_packet["STOP_FRAC"] = True
 
             try:

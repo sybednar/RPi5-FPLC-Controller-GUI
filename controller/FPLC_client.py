@@ -2,7 +2,14 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 '''
-FPLC_client_0.6.5 (FPLC_controller) -
+FPLC_client_0.6.6 (FPLC_controller) -
+ver 0.6.6 - PumpB % in the data is now the gradient controller's own value (its own step
+  clock, pauses excluded, clamped to the step's Min-Max), instead of a second estimate from
+  the run-wide clock: in a gradient that was not step 1 it started at the wrong percent, and
+  with a stale run clock it read ~20,000 %. Every METHOD_STOP_JSON (end of a run) now resets
+  the run clock; before, only a stop with STOP_ADC did, which the GUI sent only when the last
+  step had UV on, so after a method ending in a UV-off step the next run's Elapsed_Time kept
+  counting from the earlier run.
 ver 0.6.5 - pump wash can be stopped part-way. New GUI message WASH_ABORT_JSON:{"WASH_PUMPS":[...]}
   puts the named pump(s) in standby (run pin LOW, P-500 pin 11) and releases the wash
   input (wash pin HIGH, P-500 pin 1), then returns the MV-7 to LOAD once no pump is
@@ -633,6 +640,7 @@ class GradientFlowrateController:
         self.volume_output = 0.0
         self.pumpB_min_percent = 0.0
         self.pumpB_max_percent = 100.0
+        self.current_percent = 0.0  # ver 0.6.6 - PumpB % being delivered now (reported in the data)
         self.min_toggle_freq = 0.5
 
         self.stop_event = threading.Event()
@@ -677,6 +685,7 @@ class GradientFlowrateController:
     def run(self):
         print("[Gradient] run() started")
         start_time = time.time()
+        self.current_percent = self.pumpB_min_percent  # ver 0.6.6
         self.pause_start_time = None
         self.total_pause_duration = 0
         total_runtime = (self.total_volume / self.flowrate) * 60# seconds           
@@ -712,6 +721,9 @@ class GradientFlowrateController:
             # Interpolate flowrates
             slope = (self.pumpB_max_percent - self.pumpB_min_percent) / total_runtime
             pumpB_percent = self.pumpB_min_percent + slope * elapsed
+            lo, hi = sorted((self.pumpB_min_percent, self.pumpB_max_percent))
+            pumpB_percent = min(max(pumpB_percent, lo), hi)
+            self.current_percent = pumpB_percent  # ver 0.6.6 - what DataAcquisition reports
             pumpB_flow = self.flowrate * (pumpB_percent / 100.0)
             pumpA_flow = self.flowrate - pumpB_flow
 
@@ -960,13 +972,10 @@ class DataAcquisition(BaseThread):
             #data = f"{value1},{value2},{elapsed_time},{eluate_volume},{Frac_Mark}" replace this line with following code block
             # Determine pumpB_percent based on active controller
             if active_controller == "gradient":
-                # Estimate total runtime from volume and flowrate
-                total_volume = gradient_flowrate_controller.total_volume
-                flowrate = gradient_flowrate_controller.flowrate
-                total_runtime = (total_volume / flowrate) * 60 if flowrate > 0 else 1.0
-
-                slope = (gradient_flowrate_controller.pumpB_max_percent - gradient_flowrate_controller.pumpB_min_percent) / total_runtime
-                pumpB_percent = gradient_flowrate_controller.pumpB_min_percent + slope * elapsed_time
+                # ver 0.6.6 - the gradient controller's own value (its own step clock);
+                # the old estimate here used the run-wide clock, so a gradient that was
+                # not step 1 (or a stale clock) gave a wrong, even >100 %, value
+                pumpB_percent = gradient_flowrate_controller.current_percent
             else:
                 pumpB_percent = 0.0
 
@@ -1617,8 +1626,8 @@ if __name__ == '__main__':
                         
                         mcp.set_pin_low('A', 6) #set default: diverter valve off
 
+                        acquisition_started = False  # ver 0.6.6 - any end of run: the next run starts its own clock
                         if stop_adc:
-                            acquisition_started = False
                             data_acquisition.stop()
                             error_detection.stop()
                         if stop_frac:
