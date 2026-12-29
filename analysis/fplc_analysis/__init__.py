@@ -14,7 +14,7 @@ from .io import (Run, load_run, read_run_notes, method_steps, step_name,
 from .peaks import Result, Settings, analyse, process, limit_to_steps
 from .standards import ProteinStandard, frictional_ratio, load_standards, siegel_monty_mass
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = ["Run", "load_run", "read_run_notes", "Settings", "Result", "analyse", "process",
            "ColumnCalibration", "Standard", "match_standards", "void_volume", "run_date",

@@ -7,13 +7,14 @@ same day; with no same-day void run, the mean V0 of all void runs.
 """
 from __future__ import annotations
 
+import glob
 import math
 import os
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QFrame, QScrollArea, QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -48,8 +49,25 @@ def _short(run_label: str) -> str:
     return f"{p[1]}{p[2]} {'_'.join(p[4:])}".strip() if len(p) >= 4 else run_label
 
 
+def find_run_file(label: str, folders) -> str | None:
+    """0.3.1 - where a run named in a calibration file is now: FPLC_GUI saves
+    <folder>/<run>/<run>.csv; also looked for one level deeper, or loose in a folder."""
+    for top in folders:
+        if not top or not os.path.isdir(top):
+            continue
+        for cand in (os.path.join(top, label, label + ".csv"), os.path.join(top, label + ".csv")):
+            if os.path.isfile(cand):
+                return cand
+        hits = sorted(glob.glob(os.path.join(top, "*", label, label + ".csv"))
+                      + glob.glob(os.path.join(top, "*", label + ".csv")))
+        if hits:
+            return hits[0]
+    return None
+
+
 class CalibrationTab(QWidget):
     calibration_changed = Signal()
+    open_runs_requested = Signal(list)     # 0.3.1 - paths of the runs a loaded calibration came from
 
     def __init__(self, ws: Workspace, settings_store, parent=None):
         super().__init__(parent)
@@ -83,6 +101,9 @@ class CalibrationTab(QWidget):
         save.clicked.connect(self.save)
         load = QPushButton("Load…")
         load.clicked.connect(self.load_dialog)
+        self.open_its_runs = QPushButton("Open its runs")   # 0.3.1
+        self.open_its_runs.setToolTip("Open the Blue Dextran and standards runs this calibration was made from")
+        self.open_its_runs.clicked.connect(self.open_calibration_runs)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
@@ -99,10 +120,16 @@ class CalibrationTab(QWidget):
         left = QVBoxLayout()
         left.addLayout(form)
         left.addLayout(btns)
+        left.addWidget(self.open_its_runs)
         self.info = QLabel("Set run roles (Void, Standards) in the Runs tab.")
         self.info.setWordWrap(True)
-        left.addWidget(self.info)
-        left.addStretch(1)
+        info_scroll = QScrollArea()          # 0.3.1 - long notes scroll instead of being cut off
+        self.info.setFixedWidth(262)         # wraps inside the scroll area, never wider
+        info_scroll.setWidget(self.info)
+        info_scroll.setWidgetResizable(True)
+        info_scroll.setFrameShape(QFrame.NoFrame)
+        info_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        left.addWidget(info_scroll, 1)
         left_w = QWidget(); left_w.setLayout(left); left_w.setMaximumWidth(285)
 
         self.table = QTableWidget(0, len(COLS))
@@ -378,6 +405,53 @@ class CalibrationTab(QWidget):
         self.ws.calibration_path = ""
         self.calibration_changed.emit()
 
+    # ---- the runs a calibration came from (0.3.1) ---------------------------
+    def calibration_runs(self) -> list[str]:
+        """Void runs first, then standards runs, each once, from the calibration in use."""
+        cal = self.ws.calibration
+        if cal is None:
+            return []
+        c = cal.conditions or {}
+        names = list(c.get("void_runs") or []) + list(c.get("standards_runs") or [])
+        names += [s.run for s in cal.standards if s.run]
+        return list(dict.fromkeys(n for n in names if n))
+
+    def _run_folders(self) -> list[str]:
+        here = str(self.store.value("run_dir", "") or "")
+        return [here, os.path.expanduser("~/FPLC_Run_Data")]
+
+    def open_calibration_runs(self) -> None:
+        names = self.calibration_runs()
+        if not names:
+            QMessageBox.information(self, "Open its runs",
+                                    "This calibration does not name the runs it was made from.")
+            return
+        open_now = {e.label for e in self.ws.runs}
+        found, missing = [], []
+        for n in names:
+            if n in open_now:
+                continue
+            p = find_run_file(n, self._run_folders())
+            (found.append(p) if p else missing.append(n))
+        if missing:
+            QMessageBox.information(
+                self, "Open its runs",
+                "These runs were not found in " + " or ".join(dict.fromkeys(f for f in self._run_folders() if f))
+                + ":\n\n" + "\n".join(missing)
+                + "\n\nOpen them with Open runs… if they were moved.")
+        if found:
+            self.open_runs_requested.emit(found)
+
+    def _runs_text(self) -> str:
+        cal = self.ws.calibration
+        c = (cal.conditions or {}) if cal else {}
+        parts = []
+        if c.get("void_runs"):
+            parts.append("V0 run:\n  " + "\n  ".join(c["void_runs"]))
+        if c.get("standards_runs"):
+            parts.append("Standards runs:\n  " + "\n  ".join(c["standards_runs"]))
+        return "\n".join(parts)
+
     # ---- files ------------------------------------------------------------
     def _default_dir(self) -> str:
         here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "columns")
@@ -437,5 +511,6 @@ class CalibrationTab(QWidget):
         self.ws.calibration_path = path
         self.store.setValue("calibration_dir", os.path.dirname(path))
         self.store.setValue("calibration_file", path)
-        self.info.setText(self.info.text() + f"\nLoaded: {os.path.basename(path)}")
+        runs = self._runs_text()
+        self.info.setText(self.info.text() + f"\nLoaded: {os.path.basename(path)}" + (f"\n{runs}" if runs else ""))
         self.calibration_changed.emit()

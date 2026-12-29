@@ -55,6 +55,7 @@ class MainWindow(QMainWindow):
         self.runs_tab = RunsTab(self.ws)
         self.peaks_tab = PeaksTab(self.ws.settings)
         self.cal_tab = CalibrationTab(self.ws, self.store)
+        self.cal_tab.open_runs_requested.connect(self.open_runs)   # 0.3.1
         self.frac_tab = FractionsTab(self.ws, self.store)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.runs_tab, "Runs")

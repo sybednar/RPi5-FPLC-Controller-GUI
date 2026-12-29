@@ -306,3 +306,40 @@ def test_zero_and_step_selectors(app, tmp_path):
     lines = [it for it in w.plot.plotItem.items if isinstance(it, pg.InfiniteLine)]
     assert {round(l.value(), 2) for l in lines} >= {0.0, 2.5, 17.5, 27.5}   # step lines, run-start scale
     w.close()
+
+
+def test_open_its_runs(app, tmp_path, monkeypatch):
+    """0.3.1 - a loaded calibration opens the runs it was made from, found in
+    FPLC_GUI's <run>/<run>.csv layout; an old file without run names says so."""
+    import json, shutil
+    from PySide6.QtWidgets import QMessageBox
+    from app.calibration_tab import find_run_file
+    runs = tmp_path / "FPLC_Run_Data"
+    for label in ("2026_Dec_19_132321_Calb", "2026_Dec_20_122409_BluDex"):
+        (runs / label).mkdir(parents=True)
+        for suffix in (".csv", "_run_notes.csv"):
+            shutil.copy(os.path.join(HERE, "data", label + suffix), runs / label / (label + suffix))
+    assert find_run_file("2026_Dec_19_132321_Calb", [str(runs)]).endswith("Calb/2026_Dec_19_132321_Calb.csv")
+    assert find_run_file("2026_Dec_19_132321_Calb", [str(tmp_path)]) is not None     # one level deeper
+    assert find_run_file("nope", [str(runs)]) is None
+    src = os.path.join(os.path.dirname(HERE), "columns", "superose6_increase_10-300_2026-12.json")
+    d = json.load(open(src))
+    d["conditions"] = {"void_runs": ["2026_Dec_20_122409_BluDex"], "standards_runs": ["2026_Dec_19_132321_Calb"]}
+    cal_path = tmp_path / "cal.json"
+    cal_path.write_text(json.dumps(d))
+    store = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    store.setValue("run_dir", str(runs))
+    w = MainWindow(store)
+    w.cal_tab.load(str(cal_path))
+    assert "Standards runs:\n  2026_Dec_19_132321_Calb" in w.cal_tab.info.text()
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
+    w.cal_tab.open_calibration_runs()
+    app.processEvents()
+    assert [e.label for e in w.ws.runs] == ["2026_Dec_20_122409_BluDex", "2026_Dec_19_132321_Calb"]
+    assert w.cal_tab.source == "file" and not shown            # roles left at "—", file kept
+    w.cal_tab.open_calibration_runs()                          # already open: nothing added
+    assert len(w.ws.runs) == 2
+    w.cal_tab.load(src)                                        # 0.1 file: no run names
+    w.cal_tab.open_calibration_runs()
+    assert shown and "does not name" in shown[-1]

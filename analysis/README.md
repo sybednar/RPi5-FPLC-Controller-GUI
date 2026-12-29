@@ -48,6 +48,8 @@ can be resized or maximised.
   writes the calibration as JSON (default folder `columns/`), with the
   conditions of the standards runs (column, flow, AUFS, buffer); the last
   calibration used is loaded again at start-up, and 0.1 files still load.
+  *Open its runs* opens the runs a loaded calibration was made from, to show their
+  chromatograms (a calibration file holds the numbers, not the traces).
 - **Warnings** replace the calibration name at the top right (in orange; tap or
   hover for all of them) when the active run was made on another column type
   or at another flow rate than the calibration, or has a clipped peak.
@@ -256,6 +258,11 @@ and loads a 0.1 calibration file.
 
 ## Version notes
 
+- **0.3.1** (Dec 2026): **Open its runs** (Calibration tab) opens the Blue Dextran and
+  standards runs a calibration was made from, looked up in the run folder
+  (`~/FPLC_Run_Data` or the last folder used), with their roles left at "—" so the
+  loaded calibration stays in use. The tab lists those runs by name after **Load…**.
+  The window title shows the package version.
 - **0.3.0** (Dec 2026): method steps. Each run's steps are read from the Step columns
   that FPLC_GUI 0.7.3 and later writes (older runs: from the method in the run notes),
   drawn as dashed lines with labels, and the whole method is shown on the x-axis. In
