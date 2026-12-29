@@ -32,6 +32,17 @@ Run II mix: thawed β-amylase aliquot mixed with thyroglobulin and carbonic anhy
 - Running standards as separate, well-spaced mixes (Run II) gave symmetric, baseline-resolved peaks; in Run I, apoferritin and yADH overlapped thyroglobulin and β-amylase.
 - Calibration fits (Kav with each day's V0, Vt 24 ml): Run I alone, straight line R² 0.976; both runs (7 standards, means where repeated), straight line R² 0.976, second-order R² 0.992.
 
+## Calibration file
+
+`superose6_increase_10-300_2026-12.json`, rebuilt 29 Dec 2026 in fplc_analysis 0.3.1 (replaces the 0.1 file of 21 Dec):
+
+- Standards: Run I (six-protein mix, auto-assigned) and Run II (thyroglobulin, β-amylase, carbonic anhydrase), 9 points, 7 standards, thyroglobulin and β-amylase in both runs (means used in the fit). Min prominence 0.003, so the small apoferritin peak (14.528 ml) is found.
+- V0: Run II uses BluDexII of the same day (8.550 ml); Run I had no Blue Dextran run that day and uses the mean of both (8.573 ml). Vt 24 ml.
+- Fit: second order, log10 MW = −4.1730·Kav² − 0.0943·Kav + 6.2279, R² 0.989; MW range 12–747 kDa (Kav 0.28–0.71). A straight line gives R² 0.972. Rs: linear in Kav, Rs = 12.967 − 16.563·Kav (nm), R² 0.992.
+- Not assigned: the small 17.126 ml peak in Run II and the ~25 ml peaks of both runs (past Vt).
+- The file names its runs, so *Open its runs* opens all four.
+- R² is a little below the 0.992 noted above because Run I now uses the mean V0 of both Blue Dextran runs instead of Dec 20 alone. Leaving out the older Run I thyroglobulin gives the same R² (0.989).
+
 ## To do
 
 - Confirm the identity of the ~25 ml peak (fractions 51–52 red? A410?).

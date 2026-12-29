@@ -1,42 +1,113 @@
 {
   "column": "Superose 6 Increase 10/300 GL",
-  "V0_ml": 8.596884967883428,
+  "V0_ml": 8.5732680529356,
   "Vt_ml": 24.0,
   "standards": [
     {
       "name": "Thyroglobulin",
       "mw_kDa": 669.0,
-      "Ve_ml": 12.962982098261516
+      "Ve_ml": 12.962982098261516,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 8.5
     },
     {
       "name": "Apoferritin",
-      "mw_kDa": 443.0,
-      "Ve_ml": 14.528000885248185
+      "mw_kDa": 481.0,
+      "Ve_ml": 14.528000885248185,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 6.65
     },
     {
       "name": "beta-Amylase",
       "mw_kDa": 200.0,
-      "Ve_ml": 15.540671056509018
+      "Ve_ml": 15.540671056509018,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 5.4
     },
     {
       "name": "yADH",
       "mw_kDa": 150.0,
-      "Ve_ml": 16.16139320532481
+      "Ve_ml": 16.16139320532481,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 4.6
     },
     {
       "name": "Conalbumin",
-      "mw_kDa": 75.0,
-      "Ve_ml": 17.14305725097656
+      "mw_kDa": 76.0,
+      "Ve_ml": 17.14305725097656,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 3.7
     },
     {
       "name": "RNase A",
       "mw_kDa": 13.7,
-      "Ve_ml": 19.452683834234872
+      "Ve_ml": 19.452683834234872,
+      "run": "2026_Dec_19_132321_Calb",
+      "V0_ml": 8.5732680529356,
+      "rs_nm": 1.64
+    },
+    {
+      "name": "Thyroglobulin",
+      "mw_kDa": 669.0,
+      "Ve_ml": 12.820119376977283,
+      "run": "2026_Dec_22_121334_CalbII",
+      "V0_ml": 8.549651137987773,
+      "rs_nm": 8.5
+    },
+    {
+      "name": "beta-Amylase",
+      "mw_kDa": 200.0,
+      "Ve_ml": 15.497155759731928,
+      "run": "2026_Dec_22_121334_CalbII",
+      "V0_ml": 8.549651137987773,
+      "rs_nm": 5.4
+    },
+    {
+      "name": "Carbonic anhydrase",
+      "mw_kDa": 29.0,
+      "Ve_ml": 18.20794804096222,
+      "run": "2026_Dec_22_121334_CalbII",
+      "V0_ml": 8.549651137987773,
+      "rs_nm": 2.39
     }
   ],
-  "intercept": 7.13433603504108,
-  "slope": -4.1272261404614214,
-  "r_squared": 0.9759960763908149,
-  "notes": "V0: Blue Dextran 2000 kDa, run 2026_Dec_20_122409. Standards: run 2026_Dec_19_132321. Vt: 24 ml bed volume (Cytiva). 0.5 ml/min, 20 mM HEPES pH 7.5, 100 mM NaCl. All six standards kept; thyroglobulin and apoferritin stocks to be renewed.",
-  "created": "2026-12-21"
+  "fit_type": "quadratic",
+  "coeffs": [
+    -4.173024502342255,
+    -0.0942989091835559,
+    6.227905297842223
+  ],
+  "intercept": null,
+  "slope": null,
+  "r_squared": 0.989206369789392,
+  "kav_min": 0.2804759495151583,
+  "kav_max": 0.7052314008327311,
+  "rs_fit_type": "linear",
+  "rs_coeffs": [
+    12.966615915058698,
+    -16.563178505737334
+  ],
+  "rs_r_squared": 0.9919882530800187,
+  "conditions": {
+    "void_runs": [
+      "2026_Dec_20_122409_BluDex",
+      "2026_Dec_22_151658_BluDexII"
+    ],
+    "standards_runs": [
+      "2026_Dec_19_132321_Calb",
+      "2026_Dec_22_121334_CalbII"
+    ],
+    "column_type": "Superose-6",
+    "flow_ml_min": 0.5,
+    "aufs": 0.2,
+    "uv_monitor": "Pharmacia UV MII",
+    "buffer": "20mM HEPES Ph7.5, 100mMNaCl"
+  },
+  "notes": "V0 from 2026_Dec_20_122409_BluDex, 2026_Dec_22_151658_BluDexII; standards from 2026_Dec_19_132321_Calb, 2026_Dec_22_121334_CalbII",
+  "created": "2026-12-29"
 }

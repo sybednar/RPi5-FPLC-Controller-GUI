@@ -324,6 +324,8 @@ def test_open_its_runs(app, tmp_path, monkeypatch):
     assert find_run_file("nope", [str(runs)]) is None
     src = os.path.join(os.path.dirname(HERE), "columns", "superose6_increase_10-300_2026-12.json")
     d = json.load(open(src))
+    for st in d["standards"]:
+        st["run"] = "2026_Dec_19_132321_Calb"
     d["conditions"] = {"void_runs": ["2026_Dec_20_122409_BluDex"], "standards_runs": ["2026_Dec_19_132321_Calb"]}
     cal_path = tmp_path / "cal.json"
     cal_path.write_text(json.dumps(d))
@@ -340,7 +342,9 @@ def test_open_its_runs(app, tmp_path, monkeypatch):
     assert w.cal_tab.source == "file" and not shown            # roles left at "—", file kept
     w.cal_tab.open_calibration_runs()                          # already open: nothing added
     assert len(w.ws.runs) == 2
-    w.cal_tab.load(src)                                        # 0.1 file: no run names
+    old = dict(d, conditions={}, standards=[dict(st, run="") for st in d["standards"]])
+    (tmp_path / "old.json").write_text(json.dumps(old))
+    w.cal_tab.load(str(tmp_path / "old.json"))                 # 0.1 file: no run names
     w.cal_tab.open_calibration_runs()
     assert shown and "does not name" in shown[-1]
 
