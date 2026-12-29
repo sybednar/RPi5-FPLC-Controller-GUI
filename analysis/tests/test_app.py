@@ -343,3 +343,20 @@ def test_open_its_runs(app, tmp_path, monkeypatch):
     w.cal_tab.load(src)                                        # 0.1 file: no run names
     w.cal_tab.open_calibration_runs()
     assert shown and "does not name" in shown[-1]
+
+
+def test_step_labels_tidy(app, tmp_path):
+    """0.3.2 - a step label whose line is out of view is hidden, and none overlaps the legend."""
+    store = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    w = MainWindow(store); w.resize(1024, 768); w.show()
+    w.open_runs([os.path.join(DATA, "2026_Dec_28_122948_UNKNWN.csv")])
+    w.plot.plotItem.vb.setRange(xRange=(-0.2, 30.2), padding=0)
+    for _ in range(4):
+        app.processEvents()
+    lines = {round(l.value(), 1): l for l, _ in w.plot._step_lines}
+    assert not lines[-2.5].label.isVisible()
+    legend = w.plot.legend.sceneBoundingRect()
+    for v in (0.0, 30.0):
+        lab = lines[v].label
+        assert lab.isVisible() and not lab.sceneBoundingRect().intersects(legend)
+        assert w.plot.plotItem.vb.sceneBoundingRect().contains(lab.sceneBoundingRect())

@@ -258,6 +258,9 @@ and loads a 0.1 calibration file.
 
 ## Version notes
 
+- **0.3.2** (Dec 2026): step labels stay tidy: a label whose line is out of view is
+  hidden, labels move down out of the legend's way, and a label near the right edge
+  goes to the left of its line.
 - **0.3.1** (Dec 2026): **Open its runs** (Calibration tab) opens the Blue Dextran and
   standards runs a calibration was made from, looked up in the run folder
   (`~/FPLC_Run_Data` or the last folder used), with their roles left at "—" so the

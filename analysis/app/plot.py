@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication
 
@@ -29,6 +29,37 @@ class ChromatogramPlot(pg.PlotWidget):
         self.pumpB_view.setYRange(0, 100)
         self.plotItem.vb.sigResized.connect(self._sync_pumpB)
         self._pumpB_curve = None
+        self._step_lines: list = []        # 0.3.2 - step lines whose labels are kept tidy
+        self.plotItem.vb.sigRangeChanged.connect(lambda *_: self._place_step_labels())
+        self.plotItem.vb.sigResized.connect(lambda *_: self._place_step_labels())
+
+    def _place_step_labels(self):
+        """0.3.2 - a step's label shows only while its line is in view (a line just off
+        the left edge left its text over the y-axis), and moves down, out of the
+        legend's way, where the two would overlap."""
+        if not self._step_lines:
+            return
+        (x0, x1), _ = self.plotItem.vb.viewRange()
+        legend = self.legend.sceneBoundingRect() if self.legend.isVisible() else None
+        placed = []
+        for line, pos in self._step_lines:
+            lab = line.label
+            inside = x0 <= line.value() <= x1
+            lab.setVisible(inside)
+            if not inside:
+                continue
+            # near the right edge the text goes to the left of its line, so it stays in view
+            lab.anchors = [(1, 0), (1, 0)] if line.value() > x0 + 0.8 * (x1 - x0) else [(0, 0), (0, 0)]
+            for p in [pos - 0.07 * k for k in range(12)]:
+                if p < 0.12:
+                    p = pos
+                    break
+                lab.setPosition(p)
+                r = lab.sceneBoundingRect()
+                if (legend is None or not r.intersects(legend)) and not any(r.intersects(q) for q in placed):
+                    break
+            lab.setPosition(p)
+            placed.append(lab.sceneBoundingRect())
 
     def _sync_pumpB(self):
         self.pumpB_view.setGeometry(self.plotItem.vb.sceneBoundingRect())
@@ -39,6 +70,7 @@ class ChromatogramPlot(pg.PlotWidget):
         view = self.plotItem.vb.viewRange() if keep_view else None
         self.plotItem.clear()
         self.legend.clear()
+        self._step_lines = []
         if self._pumpB_curve is not None:
             self.pumpB_view.removeItem(self._pumpB_curve)
             self._pumpB_curve = None
@@ -115,6 +147,7 @@ class ChromatogramPlot(pg.PlotWidget):
             y1 = max(y1 + 0.25 * (y1 - y0), self._label_top + 0.05 * (y1 - y0))   # room for peak labels
             self.plotItem.vb.setYRange(y0, y1, padding=0)
         self._sync_pumpB()
+        QTimer.singleShot(0, self._place_step_labels)   # once the legend has its size
 
     def _draw_steps(self, ws, e, axis):
         """0.3 - dashed line and label at the start of each method step of the active run
@@ -138,6 +171,8 @@ class ChromatogramPlot(pg.PlotWidget):
                                        labelOpts={"position": 0.86 - 0.07 * level, "color": theme.STEP_COLOUR,
                                                   "anchors": [(0, 0), (0, 0)]})
                 self.addItem(line, ignoreBounds=True)
+                if lab:
+                    self._step_lines.append((line, 0.86 - 0.07 * level))
 
     def _draw_active(self, ws, e, axis, show_mw, selected_peak):
         x, y = ws.x_values(e, axis), ws.y_values(e)
