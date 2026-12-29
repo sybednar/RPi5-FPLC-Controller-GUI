@@ -27,6 +27,13 @@ COL_FRAC = "Frac_Mark"
 COL_VOLT = "Chan1 (volt)"
 COL_AU = "Chan1_AU280 (AU)"
 COL_PUMPB = "PumpB_percent"
+COL_STEP = "Step"                                   # FPLC_GUI 0.7.3 and later
+COL_STEP_START = "Step_Start_Volume (ml)"
+
+# zero point of the volume scale
+ZERO_INJECTION, ZERO_RUN, ZERO_STEP, ZERO_MANUAL = "injection", "run", "step", "manual"
+# columns whose runs are eluted by a gradient: their natural zero is the gradient start
+GRADIENT_COLUMNS = ("mono q", "mono s", "his trap", "histrap")
 
 METADATA_COLUMNS = [
     "RUN_VOLUME (ml)", "Year/Date/Time", "Column_type", "AUFS_setting",
@@ -46,7 +53,55 @@ class Run:
     metadata: dict
     notes: dict = field(default_factory=dict)
     data: pd.DataFrame | None = None   # the full table as read
-    injection_ml: float = 0.0          # run volume at injection, already subtracted from `volume`
+    injection_ml: float = 0.0          # run volume at the first INJECT step (0 if none)
+    # 0.3 - the method's steps, on the run's own volume scale (from the start of the run):
+    # dicts with step, valve, mode, start, end, uv, frac, b_min, b_max, recorded
+    steps: list = field(default_factory=list)
+    volume_run: np.ndarray | None = None   # volume from the start of the run, as recorded
+    step_of_row: np.ndarray | None = None  # step number of each row (NaN at gaps / unknown)
+    zero_mode: str = ZERO_INJECTION        # what `volume` counts from (see set_zero)
+    zero_step: int | None = None
+    zero_ml: float = 0.0                   # run volume taken as 0
+
+    def set_zero(self, mode: str, step: int | None = None, manual_ml: float = 0.0) -> None:
+        """Choose what `volume` counts from:
+        "run"       - the start of the run (as FPLC_GUI shows it)
+        "injection" - the start of the first INJECT step (gel filtration; start of the
+                      run when the method has no INJECT step)
+        "step"      - the start of step `step` (e.g. the gradient of an ion exchange run)
+        "manual"    - this run started `manual_ml` after the injection (injection and
+                      elution recorded as separate runs)"""
+        if mode == ZERO_STEP:
+            st = next((s for s in self.steps if s["step"] == step), None)
+            zero = st["start"] if st else 0.0
+        elif mode == ZERO_MANUAL:
+            zero = -float(manual_ml)
+        elif mode == ZERO_INJECTION:
+            zero = self.injection_ml
+        else:
+            mode, zero = ZERO_RUN, 0.0
+        self.zero_mode, self.zero_step, self.zero_ml = mode, (step if mode == ZERO_STEP else None), zero
+        self.volume = self.volume_run - zero
+
+    def zero_label(self) -> str:
+        if self.zero_mode == ZERO_STEP:
+            st = next((s for s in self.steps if s["step"] == self.zero_step), None)
+            return f"start of step {self.zero_step}" + (f" ({step_name(st)})" if st else "")
+        if self.zero_mode == ZERO_MANUAL:
+            return f"injection, {-self.zero_ml:g} ml before this run started"
+        if self.zero_mode == ZERO_INJECTION and self.injection_ml:
+            return f"injection ({self.injection_ml:g} ml into the run)"
+        return "start of the run" + (" (= injection)" if self.zero_mode == ZERO_INJECTION else "")
+
+    def default_zero(self) -> tuple[str, int | None]:
+        """Gel filtration and other columns: the injection. Ion exchange and nickel
+        columns (Mono Q/S, His Trap): the start of the first gradient step, if any."""
+        col = str(self.metadata.get("Column_type", "")).lower()
+        if any(c in col for c in GRADIENT_COLUMNS):
+            grad = next((s for s in self.steps if s["mode"].lower().startswith("grad")), None)
+            if grad is not None:
+                return ZERO_STEP, grad["step"]
+        return ZERO_INJECTION, None
 
     @property
     def name(self) -> str:
@@ -99,6 +154,84 @@ def read_run_notes(csv_path: str) -> dict:
 
 
 _STEP = re.compile(r"Step\s+\d+:.*?System Valve:\s*(\w+).*?Run Volume \(ml\):\s*([0-9.]+)")
+
+
+def step_name(st: dict) -> str:
+    name = f"{st['valve']}"
+    if st["mode"].lower().startswith("grad"):
+        name += f" gradient {st['b_min']:g}-{st['b_max']:g} % B"
+    return name
+
+
+_STEP_BLOCK = re.compile(r"Step\s+(\d+):(.*?)(?=Step\s+\d+:|$)", re.S)
+
+
+def _field(body: str, name: str, default: str = "") -> str:
+    m = re.search(re.escape(name) + r":\s*([^,\n]+)", body)
+    return m.group(1).strip() if m else default
+
+
+def method_steps(notes: dict) -> list:
+    """All steps of the method saved in the run notes (UV-off steps too), on the
+    run's own volume scale. [] when the notes hold no method."""
+    text = "\n".join(str(v) for v in notes.values() if "Run Method" in str(v))
+    steps, start = [], 0.0
+    for num, body in _STEP_BLOCK.findall(text):
+        try:
+            vol = float(_field(body, "Run Volume (ml)", "0"))
+        except ValueError:
+            vol = 0.0
+        grad = re.search(r"'Min':\s*([0-9.]+),\s*'Max':\s*([0-9.]+)", body)
+        steps.append(dict(step=int(num), valve=_field(body, "System Valve").upper(),
+                          mode=_field(body, "Pump Mode", "Isocratic"),
+                          start=start, end=start + vol,
+                          uv=_field(body, "Monitor", "UV_OFF") == "UV_ON",
+                          frac=_field(body, "Frac Collect", "OFF") == "ON",
+                          b_min=float(grad.group(1)) if grad else 0.0,
+                          b_max=float(grad.group(2)) if grad else 0.0,
+                          recorded=False))
+        start += vol
+    return steps
+
+
+def _steps_and_rows(df: pd.DataFrame, volume: np.ndarray, notes: dict):
+    """The method's steps and the step of every row. FPLC_GUI 0.7.3+ writes the step of
+    each row (Step, Valve, Pump_Mode, Step_Start_Volume); older runs are matched to the
+    method in their notes by volume."""
+    steps = method_steps(notes)
+    by_num = {s["step"]: s for s in steps}
+    rows = np.full(len(volume), np.nan)
+    if COL_STEP in df.columns:
+        rows = pd.to_numeric(df[COL_STEP], errors="coerce").to_numpy(dtype=float)
+        for num in sorted({int(n) for n in rows[np.isfinite(rows)]}):
+            sel = rows == num
+            start = pd.to_numeric(df.loc[sel, COL_STEP_START], errors="coerce").dropna() \
+                if COL_STEP_START in df.columns else pd.Series(dtype=float)
+            st = by_num.get(num)
+            if st is None:                       # no notes: build the step from the rows
+                first = df.loc[sel].iloc[0]
+                st = dict(step=num, valve=str(first.get("Valve", "")).upper(),
+                          mode=str(first.get("Pump_Mode", "Isocratic")),
+                          start=float(start.iloc[0]) if len(start) else float(np.nanmin(volume[sel])),
+                          end=float(np.nanmax(volume[sel])), uv=True, frac=False, b_min=0.0, b_max=0.0,
+                          recorded=False)
+                steps.append(st)
+                by_num[num] = st
+            elif len(start):
+                st["start"] = float(start.iloc[0])   # where it really began
+            st["recorded"] = True
+        steps.sort(key=lambda s: s["step"])
+    elif steps:
+        # rows exist only for steps with the UV monitor on: match them to those steps,
+        # allowing a little overshoot at each end (pump volume counting is not exact)
+        candidates = [st for st in steps if st["uv"]] or steps
+        for st in candidates:
+            tol = 0.02 * max(st["end"] - st["start"], 0.05)
+            sel = (volume >= st["start"] - tol) & (volume <= st["end"] + tol) & np.isnan(rows)
+            rows[sel] = st["step"]
+            if sel.any():
+                st["recorded"] = True
+    return steps, rows
 
 
 def injection_volume(notes: dict) -> float:
@@ -157,10 +290,14 @@ def load_run(csv_path: str, use_voltage: bool = True) -> Run:
     pumpB = df[COL_PUMPB].to_numpy(dtype=float) if COL_PUMPB in df.columns else None
 
     notes = read_run_notes(csv_path)
-    injection = injection_volume(notes)
-    if injection:
-        volume = volume - injection        # elution volume from injection
+    steps, step_rows = _steps_and_rows(df, volume, notes)
+    inject = next((s for s in steps if s["valve"] == "INJECT"), None)
+    injection = inject["start"] if inject else injection_volume(notes)
 
-    return Run(path=csv_path, volume=volume, au=au, au_source=source,
-               frac_mark_index=frac, pumpB_percent=pumpB, metadata=meta,
-               notes=notes, data=df, injection_ml=injection)
+    run = Run(path=csv_path, volume=volume.copy(), au=au, au_source=source,
+              frac_mark_index=frac, pumpB_percent=pumpB, metadata=meta,
+              notes=notes, data=df, injection_ml=float(injection),
+              steps=steps, volume_run=volume, step_of_row=step_rows)
+    mode, step = run.default_zero()
+    run.set_zero(mode, step)            # volumes from injection (or gradient start), as before
+    return run

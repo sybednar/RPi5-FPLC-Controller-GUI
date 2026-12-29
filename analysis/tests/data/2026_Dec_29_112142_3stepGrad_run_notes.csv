@@ -1,0 +1,10 @@
+Field,Value
+Sample,3stepGrad
+Buffer_A,
+Buffer_B,
+Other_Notes,
+
+Run_Method,"Run Method:
+Step 1: Step Number: Step 1, System Valve: LOAD, Flowrate (ml/min): 0.5, Run Volume (ml): 2.0, Pump Mode: Isocratic, PumpB Gradient: {'Min': 0.0, 'Max': 0.0}, Frac Collect: OFF, Monitor: UV_ON, Diverter: ON, End Action: Continue, Column Type: Superdex-200, UV Monitor Type: Pharmacia UV MII, AUFS: 0.2, Fraction Volume (ml): 0.5
+Step 2: Step Number: Step 2, System Valve: INJECT, Flowrate (ml/min): 0.5, Run Volume (ml): 2.5, Pump Mode: Gradient, PumpB Gradient: {'Min': 0.0, 'Max': 100.0}, Frac Collect: ON, Fraction Volume (ml): 0.5, Monitor: UV_ON, End Action: Continue, Column Type: Superdex-200, UV Monitor Type: Pharmacia UV MII, AUFS: 0.1
+Step 3: Step Number: Step 3, System Valve: LOAD, Flowrate (ml/min): 0.5, Run Volume (ml): 2.0, Pump Mode: Isocratic, PumpB Gradient: {'Min': 0.0, 'Max': 0.0}, Frac Collect: OFF, Fraction Volume (ml): 0.5, Monitor: UV_OFF, End Action: Stop, Column Type: Superdex-200, UV Monitor Type: Pharmacia UV MII, AUFS: 0.1"

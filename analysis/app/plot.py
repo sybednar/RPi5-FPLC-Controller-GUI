@@ -43,7 +43,12 @@ class ChromatogramPlot(pg.PlotWidget):
             self.pumpB_view.removeItem(self._pumpB_curve)
             self._pumpB_curve = None
         kav_axis = axis == "kav" and ws.calibration is not None
-        self.setLabel("bottom", "Kav" if kav_axis else "Elution volume", units=None if kav_axis else "ml")
+        if kav_axis:
+            self.setLabel("bottom", "Kav")
+        else:   # 0.3 - say what 0 ml is for the active run
+            act = ws.active_entry()
+            zero = act.run.zero_label() if act is not None else ""
+            self.setLabel("bottom", f"Volume (ml) · 0 = {zero}" if zero else "Volume (ml)")
         any_scaled = any(e.scale_to_max for e in ws.runs if e.visible)
         self.setLabel("left", "A280 (AU, scaled ÷ max)" if any_scaled else "A280 (AU)")
 
@@ -82,15 +87,61 @@ class ChromatogramPlot(pg.PlotWidget):
                 y1 = self._label_top + 0.03 * (y1 - y0)
             self.plotItem.vb.setRange(xRange=view[0], yRange=(y0, y1), padding=0)
         else:
-            self.plotItem.vb.enableAutoRange()
-            self.plotItem.vb.autoRange(padding=0.03)   # now, so a later keep_view reads the real range
+            # 0.3 - range from the runs' own data: the plot clips traces to the view for speed,
+            # so its auto-range only saw what was already in view (it cut off the part
+            # recorded before the injection)
+            xs, ys = [], []
+            for e in ws.runs:
+                if e.visible:
+                    xv, yv = ws.x_values(e, axis), ws.y_values(e)
+                    ok = np.isfinite(xv) & np.isfinite(yv)
+                    xs.append(xv[ok]); ys.append(yv[ok])
+            xs = np.concatenate(xs) if xs else np.array([])
+            ys = np.concatenate(ys) if ys else np.array([])
+            if xs.size:
+                x0, x1 = float(xs.min()), float(xs.max())
+                act = ws.active_entry()
+                if act is not None and act.visible and len(act.run.steps) > 1 and not kav_axis:
+                    # the whole method of the active run, as in FPLC_GUI (UV-off steps show empty)
+                    x0 = min(x0, act.run.steps[0]["start"] - act.run.zero_ml)
+                    x1 = max(x1, act.run.steps[-1]["end"] - act.run.zero_ml)
+                y0, y1 = min(float(ys.min()), 0.0), float(ys.max())
+                px, py = 0.03 * max(x1 - x0, 1e-6), 0.03 * max(y1 - y0, 1e-6)
+                self.plotItem.vb.setRange(xRange=(x0 - px, x1 + px), yRange=(y0 - py, y1 + py), padding=0)
+            else:
+                self.plotItem.vb.enableAutoRange()
+                self.plotItem.vb.autoRange(padding=0.03)
             (y0, y1) = self.plotItem.vb.viewRange()[1]
             y1 = max(y1 + 0.25 * (y1 - y0), self._label_top + 0.05 * (y1 - y0))   # room for peak labels
             self.plotItem.vb.setYRange(y0, y1, padding=0)
         self._sync_pumpB()
 
+    def _draw_steps(self, ws, e, axis):
+        """0.3 - dashed line and label at the start of each method step of the active run
+        (and at the end of the method), as in FPLC_GUI's plot."""
+        steps = e.run.steps
+        if len(steps) < 2:
+            return
+        pen = pg.mkPen(theme.STEP_COLOUR, width=1, style=Qt.DashLine)
+        total = max(steps[-1]["end"] - steps[0]["start"], 1e-9)
+        level, prev = 0, None
+        for st in steps:
+            level = (level + 1) % 3 if prev is not None and st["start"] - prev < 0.15 * total else 0
+            prev = st["start"]
+            label = f"{st['step']} {st['valve']}" + (" grad." if st["mode"].lower().startswith("grad") else "") \
+                + ("" if st["uv"] else " (UV off)")
+            for xv, lab in ((st["start"], label),) + (((st["end"], None),) if st is steps[-1] else ()):
+                xv = xv - e.run.zero_ml
+                if axis == "kav" and ws.calibration is not None:
+                    xv = float(ws.calibration.kav(np.array([xv]))[0])
+                line = pg.InfiniteLine(pos=xv, angle=90, pen=pen, movable=False, label=lab,
+                                       labelOpts={"position": 0.86 - 0.07 * level, "color": theme.STEP_COLOUR,
+                                                  "anchors": [(0, 0), (0, 0)]})
+                self.addItem(line, ignoreBounds=True)
+
     def _draw_active(self, ws, e, axis, show_mw, selected_peak):
         x, y = ws.x_values(e, axis), ws.y_values(e)
+        self._draw_steps(ws, e, axis)
         idx = e.result.peak_index
         rows = ws.peak_rows()
         finite = y[np.isfinite(y)]

@@ -5,7 +5,7 @@ import math
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QAbstractItemView, QCheckBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
                                QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from fplc_analysis import Settings
@@ -40,6 +40,8 @@ class PeaksTab(QWidget):
     settings_changed = Signal()
     peak_selected = Signal(int)   # row, or -1
     s_edited = Signal(float, object)   # (Ve of the peak, S value or None)
+    zero_changed = Signal(str, object, float)   # 0.3 - (mode, step or None, manual ml)
+    steps_changed = Signal(object)              # 0.3 - tuple of step numbers, or None for all
 
     def __init__(self, settings: Settings, parent=None):
         super().__init__(parent)
@@ -68,6 +70,25 @@ class PeaksTab(QWidget):
         base_row.addWidget(self.lam, 1)
         base_row.addWidget(self.p, 1)
         form.addRow("Baseline", base_row)
+
+        # 0.3 - what the volumes count from, and which method steps are searched for peaks
+        self.zero = QComboBox()
+        self.zero.setToolTip("What 0 ml is, for this run: the injection (gel filtration), the start of\n"
+                             "a step (e.g. the gradient of an ion exchange run), the start of the run,\n"
+                             "or 'Manual' when injection and elution were saved as separate runs")
+        self.manual = _spin(0.0, 500.0, 0.5, 2, 0.0, " ml")
+        self.manual.setToolTip("Manual: this run started this many ml after the injection")
+        zero_row = QHBoxLayout()
+        zero_row.addWidget(self.zero, 3)
+        zero_row.addWidget(self.manual, 2)
+        form.addRow("Volume from", zero_row)
+        self.steps = QComboBox()
+        self.steps.setToolTip("Method steps whose peaks are listed (all steps are drawn)")
+        form.addRow("Peaks in", self.steps)
+        self._loading_run = False
+        self.zero.currentIndexChanged.connect(self._zero_edited)
+        self.manual.valueChanged.connect(lambda _=None: self._zero_edited())
+        self.steps.currentIndexChanged.connect(self._steps_edited)
         left = QVBoxLayout()
         left.addLayout(form)
         self.status = QLabel("")
@@ -111,6 +132,61 @@ class PeaksTab(QWidget):
             w.valueChanged.connect(lambda _=None: self._timer.start())
         self.baseline.toggled.connect(self._baseline_toggled)
         self._baseline_toggled(self.baseline.isChecked(), start=False)
+
+    # ---- 0.3: zero point and steps of the active run ----------------------------
+    def show_run(self, entry) -> None:
+        """Fill the two selectors for the active run (entry None: none open)."""
+        self._loading_run = True
+        self.zero.clear()
+        self.steps.clear()
+        if entry is None:
+            for w in (self.zero, self.steps, self.manual):
+                w.setEnabled(False)
+            self._loading_run = False
+            return
+        run = entry.run
+        from fplc_analysis import step_name
+        inject = next((st for st in run.steps if st["valve"] == "INJECT"), None)
+        self.zero.addItem("Injection" if inject else "Injection (= run start)", ("injection", None))
+        self.zero.addItem("Start of run", ("run", None))
+        for st in run.steps:
+            self.zero.addItem(f"Step {st['step']}: {step_name(st)}", ("step", st["step"]))
+        self.zero.addItem("Manual (ml after injection)", ("manual", None))
+        for i in range(self.zero.count()):
+            mode, step = self.zero.itemData(i)
+            if mode == run.zero_mode and (mode != "step" or step == run.zero_step):
+                self.zero.setCurrentIndex(i)
+        self.manual.setValue(entry.manual_ml)
+        self.manual.setEnabled(run.zero_mode == "manual")
+        self.zero.setEnabled(True)
+
+        rec = [st for st in run.steps if st["recorded"]]
+        self.steps.addItem("All recorded steps", None)
+        if inject is not None:
+            later = tuple(st["step"] for st in rec if st["step"] >= inject["step"])
+            if len(later) > 1 and len(later) < len(rec):
+                self.steps.addItem(f"From the injection (step {later[0]}"
+                                   + (f"–{later[-1]})" if len(later) > 1 else ")"), later)
+        for st in rec:
+            self.steps.addItem(f"Step {st['step']}: {step_name(st)}", (st["step"],))
+        for i in range(self.steps.count()):
+            if self.steps.itemData(i) == entry.peak_steps:
+                self.steps.setCurrentIndex(i)
+                break
+        self.steps.setEnabled(len(rec) > 1)
+        self._loading_run = False
+
+    def _zero_edited(self, _=None):
+        if self._loading_run or self.zero.currentIndex() < 0:
+            return
+        mode, step = self.zero.currentData()
+        self.manual.setEnabled(mode == "manual")
+        self.zero_changed.emit(mode, step, self.manual.value())
+
+    def _steps_edited(self, _=None):
+        if self._loading_run or self.steps.currentIndex() < 0:
+            return
+        self.steps_changed.emit(self.steps.currentData())
 
     def _baseline_toggled(self, on, start=True):
         self.lam.setEnabled(on)

@@ -163,6 +163,19 @@ def peak_table(run: Run, y: np.ndarray, settings: Settings | None = None) -> tup
     return table, np.array(all_idx, dtype=int)
 
 
+def limit_to_steps(result: Result, steps) -> Result:
+    """Keep only the peaks whose apex lies in the given method steps (step numbers);
+    `steps` None or empty keeps them all. Peaks are numbered again from 1."""
+    run = result.run
+    if not steps or run.step_of_row is None or len(result.peak_index) == 0:
+        return result
+    keep = np.isin(run.step_of_row[result.peak_index], list(steps))
+    table = result.peaks[keep].reset_index(drop=True)
+    table["peak"] = np.arange(1, len(table) + 1)
+    return Result(run=run, settings=result.settings, smoothed=result.smoothed, baseline=result.baseline,
+                  peaks=table, peak_index=result.peak_index[keep])
+
+
 def analyse(run: Run, settings: Settings | None = None) -> Result:
     """Process a run and find its peaks."""
     s = settings or Settings()

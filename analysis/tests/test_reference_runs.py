@@ -129,3 +129,50 @@ def test_calibration_runs_have_no_offset():
     from fplc_analysis import load_run
     for name in ("2026_Dec_19_132321_Calb.csv", "2026_Dec_22_121334_CalbII.csv"):
         assert load_run(os.path.join(DATA, name)).injection_ml == 0.0
+
+
+# ---- 0.3: method steps and the zero point -------------------------------------
+import shutil
+
+
+def test_steps_from_step_columns():
+    """FPLC_GUI 0.7.3+ run: equilibration (LOAD, UV on), Blue Dextran INJECT step,
+    wash (LOAD, UV off). Steps come from the Step columns, UV-off steps from the notes."""
+    from fplc_analysis import load_run, analyse, Settings, limit_to_steps
+    r = load_run(os.path.join(DATA, "2026_Dec_28_174558_multistep.csv"))
+    assert [(s["step"], s["valve"], s["start"], s["end"], s["recorded"]) for s in r.steps] == [
+        (1, "LOAD", 0.0, 2.5, True), (2, "INJECT", 2.5, 17.5, True), (3, "LOAD", 17.5, 27.5, False)]
+    assert r.injection_ml == 2.5 and r.zero_mode == "injection"
+    assert abs(float(np.nanmin(r.volume)) + 2.5) < 0.01          # equilibration at negative volume
+    res = limit_to_steps(analyse(r, Settings(min_prominence=0.01)), (2,))
+    assert res.peaks["Ve_ml"].round(2).tolist() == [8.23]          # V0 (Dec 26: 8.28)
+    r.set_zero("run")
+    assert round(float(analyse(r, Settings(min_prominence=0.01)).peaks["Ve_ml"].iloc[0]), 2) == 10.73
+    r.set_zero("manual", manual_ml=5.0)                            # run began 5 ml after injection
+    assert round(float(analyse(r, Settings(min_prominence=0.01)).peaks["Ve_ml"].iloc[0]), 2) == 15.73
+
+
+def test_gradient_steps_and_ion_exchange_default(tmp_path):
+    from fplc_analysis import load_run
+    r = load_run(os.path.join(DATA, "2026_Dec_29_112142_3stepGrad.csv"))
+    g = r.steps[1]
+    assert (g["valve"], g["mode"], g["b_min"], g["b_max"], g["start"], g["end"]) == ("INJECT", "Gradient", 0.0, 100.0, 2.0, 4.5)
+    assert r.zero_mode == "injection" and r.injection_ml == 2.0      # Superdex: from the injection
+    b = r.pumpB_percent[r.step_of_row == 2]
+    assert b[0] < 1 and 99 < b[-1] <= 100                           # controller 0.6.6: 0 -> 100 %
+    # the same run as if on a Mono Q column: 0 ml = start of the gradient step
+    for suffix in (".csv", "_run_notes.csv"):
+        shutil.copy(os.path.join(DATA, "2026_Dec_29_113649_1stepgrad" + suffix), tmp_path / ("monoq" + suffix))
+    p = tmp_path / "monoq.csv"
+    p.write_text(p.read_text().replace("Superdex-200", "Mono Q 5/50"))
+    m = load_run(str(p))
+    assert (m.zero_mode, m.zero_step) == ("step", 1) and m.zero_label().startswith("start of step 1")
+
+
+def test_old_runs_get_steps_from_notes():
+    from fplc_analysis import load_run
+    r = load_run(os.path.join(DATA, "2026_Dec_28_122948_UNKNWN.csv"))   # FPLC_GUI 0.7.2: no Step column
+    assert [s["recorded"] for s in r.steps] == [False, True, False]
+    assert np.all(r.step_of_row[np.isfinite(r.volume)] == 2)
+    c = load_run(os.path.join(DATA, "2026_Dec_19_132321_Calb.csv"))
+    assert len(c.steps) == 1 and c.zero_label() == "start of the run (= injection)"

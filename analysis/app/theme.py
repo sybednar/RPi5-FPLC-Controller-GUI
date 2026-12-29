@@ -17,6 +17,7 @@ MARKER_COLOUR = "#FFFFFF"
 GUIDE_COLOUR = "#9A9A9A"      # V0 / Vt lines
 SELECT_COLOUR = "#FFD700"
 RAW_COLOUR = "#7A7A7A"        # trace before baseline removal, and the baseline
+STEP_COLOUR = "#8C8C8C"       # method step lines (0.3)
 
 STYLE = f"""
 QWidget {{ font-size: {BASE_FONT_PT}pt; }}

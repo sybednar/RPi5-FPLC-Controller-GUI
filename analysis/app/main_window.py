@@ -89,6 +89,8 @@ class MainWindow(QMainWindow):
         self.cal_tab.calibration_changed.connect(self.after_calibration_changed)
         self.runs_tab.role_changed.connect(self.after_roles_changed)
         self.peaks_tab.s_edited.connect(self.set_s_value)
+        self.peaks_tab.zero_changed.connect(self.on_zero_changed)      # 0.3
+        self.peaks_tab.steps_changed.connect(self.on_steps_changed)    # 0.3
         self.frac_tab.settings_changed.connect(self.reprocess)
         self.frac_tab.protein_changed.connect(self.update_peaks)
 
@@ -152,6 +154,27 @@ class MainWindow(QMainWindow):
         # rebuild after the edit that sent this has finished
         QTimer.singleShot(0, self.update_peaks)
 
+    # ---- 0.3: zero point and steps of the active run --------------------------
+    def on_zero_changed(self, mode: str, step, manual_ml: float) -> None:
+        e = self.ws.active_entry()
+        if e is None:
+            return
+        self.ws.set_zero(e, mode, step, manual_ml)
+        self._after_run_changed()
+
+    def on_steps_changed(self, steps) -> None:
+        e = self.ws.active_entry()
+        if e is None:
+            return
+        self.ws.set_peak_steps(e, steps)
+        self._after_run_changed()
+
+    def _after_run_changed(self) -> None:
+        self.selected_peak = None
+        self.cal_tab.refresh_runs()
+        # rebuild after the selector that sent the change has finished its own signal
+        QTimer.singleShot(0, lambda: (self.update_peaks(), self.redraw(keep_view=False)))
+
     def after_display_changed(self) -> None:
         """Show / scale / colour / active changed in the runs table (no rebuild
         of that table here: the widget that sent the change is still in use)."""
@@ -177,6 +200,7 @@ class MainWindow(QMainWindow):
         e = self.ws.active_entry()
         self.frac_tab.refresh()
         self.update_warnings()
+        self.peaks_tab.show_run(e)   # 0.3
         if e is None:
             self.peaks_tab.show_peaks([], "Open a run to find its peaks.")
             return
@@ -184,7 +208,7 @@ class MainWindow(QMainWindow):
             self.peaks_tab.show_peaks([], f"{e.label}: processing failed ({e.error})")
             return
         rows = self.ws.peak_rows()
-        status = f"{e.label}: {len(rows)} peaks"
+        status = f"{e.label}: {len(rows)} peaks\n0 ml = {e.run.zero_label()}"
         if self.ws.calibration is not None and self.ws.calibration.fitted:
             status += f"\nMW from: {self.ws.calibration.column}"
             if self.ws.calibration.rs_coeffs is not None:

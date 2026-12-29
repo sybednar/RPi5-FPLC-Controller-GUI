@@ -9,6 +9,7 @@ import os
 import sys
 
 import numpy as np
+import pyqtgraph as pg
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -283,3 +284,25 @@ def test_mw_labels_stay_in_view(window, app):
     app.processEvents()
     y_top = window.plot.plotItem.vb.viewRange()[1][1]
     assert window.plot._label_top <= y_top + 1e-9
+
+
+def test_zero_and_step_selectors(app, tmp_path):
+    store = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    w = MainWindow(store)
+    w.open_runs([os.path.join(DATA, "2026_Dec_28_174558_multistep.csv")])
+    app.processEvents(); app.processEvents()
+    e, pt = w.ws.active_entry(), w.peaks_tab
+    assert e.peak_steps == (2,)                                   # equilibration step not searched
+    assert pt.zero.currentText() == "Injection" and pt.steps.currentText() == "Step 2: INJECT"
+    assert "0 = injection" in w.plot.getAxis("bottom").labelText
+    assert [round(r["Ve_ml"], 2) for r in w.ws.peak_rows()] == [8.23]
+    assert w.plot.plotItem.vb.viewRange()[0][0] < -2.5             # equilibration (before injection) in view
+    pt.zero.setCurrentIndex(pt.zero.findText("Start of run"))
+    app.processEvents(); app.processEvents()
+    assert [round(r["Ve_ml"], 2) for r in w.ws.peak_rows()] == [10.73]
+    pt.steps.setCurrentIndex(pt.steps.findText("Step 1: LOAD"))
+    app.processEvents(); app.processEvents()
+    assert w.ws.peak_rows() == []                                  # nothing eluted before injection
+    lines = [it for it in w.plot.plotItem.items if isinstance(it, pg.InfiniteLine)]
+    assert {round(l.value(), 2) for l in lines} >= {0.0, 2.5, 17.5, 27.5}   # step lines, run-start scale
+    w.close()

@@ -52,7 +52,15 @@ def write_processed_csv(ws: Workspace, path: str) -> None:
         w.writerow(["Processing", f"fplc_analysis {__version__}"])
         w.writerow(["Absorbance source", e.run.au_source])
         w.writerow(["Injection at run volume (ml)", f"{e.run.injection_ml:g}"])
-        w.writerow(["Volumes in this file", "from injection" if e.run.injection_ml else "from the start of the run (= injection)"])
+        w.writerow(["Volumes in this file: 0 ml =", e.run.zero_label()])
+        w.writerow(["Run volume taken as 0 (ml)", f"{e.run.zero_ml:g}"])
+        for st in e.run.steps:
+            w.writerow([f"Method step {st['step']}",
+                        f"{st['valve']}, {st['mode']}"
+                        + (f" {st['b_min']:g}-{st['b_max']:g} % B" if st['mode'].lower().startswith('grad') else "")
+                        + f", run volume {st['start']:g}-{st['end']:g} ml"
+                        + (", UV on" if st['uv'] else ", UV off") + (", recorded" if st['recorded'] else "")])
+        w.writerow(["Peaks listed from steps", "all" if not e.peak_steps else ", ".join(map(str, e.peak_steps))])
         w.writerow(["Smoothing window (ml)", s.smooth_ml])
         w.writerow(["Smoothing polynomial order", s.polyorder])
         w.writerow(["Baseline", s.baseline or "none"])

@@ -19,7 +19,8 @@ can be resized or maximised.
   Dextran; set automatically when the sample name contains "BluDex", "blue" or
   "dextran") or **Standards**.
 - **Peaks tab**: smoothing window (ml), minimum prominence (AU), minimum spacing
-  (ml) and an optional AsLS baseline; the plot and peak table update about
+  (ml) and an optional AsLS baseline; **Volume from** (what 0 ml is for this run) and
+  **Peaks in** (which method steps are searched); the plot and peak table update about
   0.3 s after a change. Tap a row to mark that peak on the plot. With a
   calibration the table shows Kav, MW and Stokes radius (Rs); both are left
   blank ("—") outside the range of the standards rather than extrapolated. Tap
@@ -255,6 +256,16 @@ and loads a 0.1 calibration file.
 
 ## Version notes
 
+- **0.3.0** (Dec 2026): method steps. Each run's steps are read from the Step columns
+  that FPLC_GUI 0.7.3 and later writes (older runs: from the method in the run notes),
+  drawn as dashed lines with labels, and the whole method is shown on the x-axis. In
+  the Peaks tab, **Volume from** chooses what 0 ml is (the injection, the start of the
+  run, the start of any step such as a gradient, or *Manual* when injection and
+  elution were saved as separate runs) and **Peaks in** chooses which steps are
+  searched for peaks (by default from the injection on, so an equilibration step
+  recorded before it is shown but not searched). Ion exchange and nickel columns
+  (Mono Q, Mono S, His Trap) default to the start of the gradient step. Saved results
+  list the steps, the zero point and the steps searched.
 - **0.2.1** (Dec 2026): methods that pump before injecting (for example a LOAD step
   before the INJECT step) are read correctly. FPLC_GUI counts volume from the start of
   the run; the program now finds the volume pumped before the first INJECT step in the

@@ -9,12 +9,24 @@ import numpy as np
 import pandas as pd
 
 from fplc_analysis import (ColumnCalibration, FractionSettings, Result, Run, Settings, analyse,
-                           baseline_offset, fraction_table, frictional_ratio, load_run,
+                           baseline_offset, fraction_table, frictional_ratio, limit_to_steps, load_run,
                            siegel_monty_mass)
 
 from .theme import run_colour
 
 ROLES = ("", "void", "standards")   # shown as —, Void (Blue Dextran), Standards
+
+
+def default_peak_steps(run: Run) -> tuple | None:
+    """Peaks are listed from the injection on: recorded steps that start at or after the
+    first INJECT step (an equilibration step recorded before it is shown but not
+    searched). None (all steps) when there is no INJECT step or nothing before it."""
+    rec = [s for s in run.steps if s["recorded"]]
+    inject = next((s for s in run.steps if s["valve"] == "INJECT"), None)
+    if not rec or inject is None:
+        return None
+    later = tuple(s["step"] for s in rec if s["step"] >= inject["step"])
+    return later if later and len(later) < len(rec) else None
 
 
 @dataclass
@@ -26,6 +38,8 @@ class RunEntry:
     role: str = ""                                  # "", "void" or "standards"
     abs_01pct: float | None = None                  # E of the protein in this run, for amounts
     s_values: dict = field(default_factory=dict)    # S (s20,w) typed in per peak, keyed by Ve rounded to 0.01 ml
+    peak_steps: tuple | None = None                 # 0.3 - method steps whose peaks are listed (None: all)
+    manual_ml: float = 0.0                          # 0.3 - for zero "manual": ml after injection at run start
     result: Result | None = None
     error: str = ""
 
@@ -51,6 +65,7 @@ class Workspace:
         used = {e.colour for e in self.runs}
         colour = next((run_colour(i) for i in range(64) if run_colour(i) not in used), run_colour(len(self.runs)))
         entry = RunEntry(run=load_run(path), colour=colour)
+        entry.peak_steps = default_peak_steps(entry.run)
         name = entry.label.lower()
         if "bludex" in name or "blue" in name or "dextran" in name:
             entry.role = "void"                   # a guess from the sample name; can be changed
@@ -79,7 +94,7 @@ class Workspace:
     def _analyse(self, entry: RunEntry) -> None:
         self.settings.delay_ml = self.fractions.delay_ml
         try:
-            entry.result = analyse(entry.run, self.settings)
+            entry.result = limit_to_steps(analyse(entry.run, self.settings), entry.peak_steps)
             entry.error = ""
         except Exception as e:  # keep the run listed; show why it failed
             entry.result = None
@@ -88,6 +103,17 @@ class Workspace:
     def reanalyse(self) -> None:
         for e in self.runs:
             self._analyse(e)
+
+    # ---- 0.3: zero point and steps -----------------------------------------
+    def set_zero(self, entry: RunEntry, mode: str, step: int | None = None, manual_ml: float | None = None) -> None:
+        if manual_ml is not None:
+            entry.manual_ml = float(manual_ml)
+        entry.run.set_zero(mode, step, entry.manual_ml)
+        self._analyse(entry)
+
+    def set_peak_steps(self, entry: RunEntry, steps) -> None:
+        entry.peak_steps = tuple(steps) if steps else None
+        self._analyse(entry)
 
     # ---- plotting helpers -------------------------------------------------
     def x_values(self, entry: RunEntry, axis: str) -> np.ndarray:

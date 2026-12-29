@@ -1,0 +1,8 @@
+Field,Value
+Sample,1stepgrad
+Buffer_A,
+Buffer_B,
+Other_Notes,
+
+Run_Method,"Run Method:
+Step 1: Step Number: Step 1, System Valve: LOAD, Flowrate (ml/min): 0.5, Run Volume (ml): 2.5, Pump Mode: Gradient, PumpB Gradient: {'Min': 0.0, 'Max': 100.0}, Frac Collect: ON, Fraction Volume (ml): 0.5, Monitor: UV_ON, End Action: Stop, Column Type: Superdex-200, UV Monitor Type: Pharmacia UV MII, AUFS: 0.1"
