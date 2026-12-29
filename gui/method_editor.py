@@ -1,4 +1,5 @@
 #method_editor.py ver 0.5.2 
+#ver 0.7.5 - Insert Step defaults to 'After step' (with the last step chosen: adds at the end)
 #ver 0.7.1 - method table is display-only (no selection highlight, no typing into cells)
 
 import json
@@ -211,6 +212,7 @@ class MethodEditor(QWidget):
 
         position_combo = QComboBox()
         position_combo.addItems(["Before step", "After step"])
+        position_combo.setCurrentIndex(1)  # ver 0.7.5 - default: after the last step (append)
 
         index_spin = QSpinBox()
         index_spin.setRange(1, max(1, len(self.steps)))# At least 1 step

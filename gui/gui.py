@@ -1,4 +1,6 @@
 #gui.py (ver0.5.2) added monitor setting button, Run, Pause, Stop_Method button color indicator handling
+#ver 0.7.5 - plot title smaller (10 pt) and without its blank first line (live plot and Plot View);
+#Add Step's position list now starts on 'After step' (method_editor.py)
 #ver 0.7.4 - the end-of-run stop sends STOP_ADC / STOP_FRAC when ANY step had the UV monitor /
 #fraction collector on (was: only the last step), so a method ending in a UV-off wash step
 #is closed properly. Needs FPLC_client 0.6.6 (PumpB % and run clock fixes).
@@ -976,8 +978,8 @@ class FPLCSystemApp(QMainWindow):
                         csv_path=self.csv_path#  Pass the selected file
                     )
                     title_stamp = f"{metadata['Year/Date/Time']} - {sample_tag}" if sample_tag else metadata['Year/Date/Time']  # ver 0.5.2
-                    plot_title = f"<b><br>{metadata['Column_type']}: {title_stamp}</b><br>Flowrate: {metadata['Flowrate (ml/min)']} ml/min"
-                    self.plot_widget.setTitle(plot_title, size='12pt', color='w')
+                    plot_title = f"<b>{metadata['Column_type']}: {title_stamp}</b><br>Flowrate: {metadata['Flowrate (ml/min)']} ml/min"
+                    self.plot_widget.setTitle(plot_title, size='10pt', color='w')  # ver 0.7.5
 
                     if show_exit_dialog:
                         # Extract filename from path
@@ -1561,11 +1563,11 @@ class FPLCSystemApp(QMainWindow):
         timestamp = self.RunDateTime if self.RunDateTime else "Not Started"
         title_stamp = f"{timestamp} - {self.sample_tag}" if self.sample_tag else timestamp  # ver 0.4.7.1
         plot_title = (
-            f"<b><br>{self.selected_column_type}: {title_stamp}</b>"
+            f"<b>{self.selected_column_type}: {title_stamp}</b>"
             f"<br>Flowrate: {self.flowrate: .1f} ml/min, "
             f"{self.selected_uv_monitor}: {self.selected_AUFS_value: .3f} AUFS"
         )
-        self.plot_widget.setTitle(plot_title, size='12pt', color='w')
+        self.plot_widget.setTitle(plot_title, size='10pt', color='w')  # ver 0.7.5 - was 12pt with a blank first line
         if self.selected_uv_monitor == "Pharmacia UV MII":
             self.max_y_value = self.selected_AUFS_value
         elif self.selected_uv_monitor == "Uvcord SII":
